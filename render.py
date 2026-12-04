@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 News Image Renderer for THURSDAY 3 DECEMBER 2026
-Generates a 1024x1024 dense news poster with 48+ stories.
+Generates a 1024x1024 dense news poster with fact-sheet-only stories.
 """
 from PIL import Image, ImageDraw, ImageFont
 import os
@@ -36,6 +36,17 @@ REGION_PALETTE = {
     'NPL': ORANGE_WARN, 'DNK': BLUE_INFO, 'POL': BLUE_INFO, 'FRA': BLUE_INFO, 'ARG': GREEN_OK,
     'VEN': ORANGE_WARN, 'SDN': RED_ALERT, 'EGY': ORANGE_WARN, 'SWE': BLUE_INFO, 'JPN': BLUE_INFO,
     'BRA': GREEN_OK, 'KOR': BLUE_INFO, 'NOR': BLUE_INFO, 'NLD': BLUE_INFO, 'TUR': ORANGE_WARN,
+    'GBR': PURPLE_DIPLO, 'AUS': BLUE_INFO, 'IND': ORANGE_WARN, 'PAK': ORANGE_WARN, 'IRN': RED_ALERT,
+    'SAU': ORANGE_WARN, 'LBN': RED_ALERT, 'KEN': ORANGE_WARN, 'ZAF': ORANGE_WARN, 'NGA': ORANGE_WARN,
+    'COD': RED_ALERT, 'COL': GREEN_OK, 'MEX': BLUE_INFO, 'CAN': BLUE_INFO, 'CUB': ORANGE_WARN,
+    'HTI': RED_ALERT, 'AFG': RED_ALERT, 'THA': BLUE_INFO, 'VNM': RED_ALERT, 'IDN': BLUE_INFO,
+    'PHL': BLUE_INFO, 'SGP': BLUE_INFO, 'TWN': BLUE_INFO, 'HUN': ORANGE_WARN, 'CZE': BLUE_INFO,
+    'AUT': BLUE_INFO, 'FIN': BLUE_INFO, 'ISL': CYAN_UN, 'IRL': BLUE_INFO, 'PRT': BLUE_INFO,
+    'ESP': BLUE_INFO, 'ITA': BLUE_INFO, 'GRC': BLUE_INFO, 'ROU': BLUE_INFO, 'BGR': BLUE_INFO,
+    'HRV': BLUE_INFO, 'SVN': GREEN_OK, 'SVK': BLUE_INFO, 'LTU': BLUE_INFO, 'LVA': BLUE_INFO,
+    'EST': BLUE_INFO, 'BLR': RED_ALERT, 'MDA': BLUE_INFO, 'GEO': ORANGE_WARN, 'ARM': BLUE_INFO,
+    'AZE': ORANGE_WARN, 'KAZ': BLUE_INFO, 'KGZ': BLUE_INFO, 'TJK': BLUE_INFO, 'TKM': BLUE_INFO,
+    'MNG': ORANGE_WARN,
 }
 
 
@@ -54,10 +65,15 @@ def load_fonts():
         fonts['masthead'] = ImageFont.truetype(dejavu_bold, 28)
         fonts['subtitle'] = ImageFont.truetype(dejavu, 16)
         fonts['section'] = ImageFont.truetype(dejavu_bold, 18)
-        fonts['cell_label'] = ImageFont.truetype(dejavu_bold, 13)
-        fonts['cell_detail'] = ImageFont.truetype(dejavu, 11)
-        fonts['cell_detail_small'] = ImageFont.truetype(dejavu, 10)
-        fonts['ticker'] = ImageFont.truetype(dejavu, 12)
+        fonts['cell_label_13'] = ImageFont.truetype(dejavu_bold, 13)
+        fonts['cell_label_12'] = ImageFont.truetype(dejavu_bold, 12)
+        fonts['cell_label_11'] = ImageFont.truetype(dejavu_bold, 11)
+        fonts['cell_label_10'] = ImageFont.truetype(dejavu_bold, 10)
+        fonts['cell_detail_11'] = ImageFont.truetype(dejavu, 11)
+        fonts['cell_detail_10'] = ImageFont.truetype(dejavu, 10)
+        fonts['ticker_12'] = ImageFont.truetype(dejavu, 12)
+        fonts['ticker_11'] = ImageFont.truetype(dejavu, 11)
+        fonts['ticker_10'] = ImageFont.truetype(dejavu, 10)
         fonts['footer'] = ImageFont.truetype(dejavu, 11)
         fonts['footer_bold'] = ImageFont.truetype(dejavu_bold, 11)
         fonts['map_label'] = ImageFont.truetype(dejavu_bold, 10)
@@ -70,10 +86,15 @@ def load_fonts():
         fonts['masthead'] = ImageFont.load_default(size=28)
         fonts['subtitle'] = ImageFont.load_default(size=16)
         fonts['section'] = ImageFont.truetype(dejavu_bold, 18) if os.path.exists(dejavu_bold) else ImageFont.load_default(size=18)
-        fonts['cell_label'] = ImageFont.load_default(size=13)
-        fonts['cell_detail'] = ImageFont.load_default(size=11)
-        fonts['cell_detail_small'] = ImageFont.load_default(size=10)
-        fonts['ticker'] = ImageFont.load_default(size=12)
+        fonts['cell_label_13'] = ImageFont.load_default(size=13)
+        fonts['cell_label_12'] = ImageFont.load_default(size=12)
+        fonts['cell_label_11'] = ImageFont.load_default(size=11)
+        fonts['cell_label_10'] = ImageFont.load_default(size=10)
+        fonts['cell_detail_11'] = ImageFont.load_default(size=11)
+        fonts['cell_detail_10'] = ImageFont.load_default(size=10)
+        fonts['ticker_12'] = ImageFont.load_default(size=12)
+        fonts['ticker_11'] = ImageFont.load_default(size=11)
+        fonts['ticker_10'] = ImageFont.load_default(size=10)
         fonts['footer'] = ImageFont.load_default(size=11)
         fonts['footer_bold'] = ImageFont.load_default(size=11)
         fonts['map_label'] = ImageFont.load_default(size=10)
@@ -92,19 +113,23 @@ def measure_text(text: str, font_key: str) -> float:
     return FONT_REGISTRY[font_key].getlength(text)
 
 
-def truncate_to_fit(text: str, font_key: str, max_width: float) -> str:
-    """Truncate text with ellipsis so it fits within max_width."""
-    if measure_text(text, font_key) <= max_width:
-        return text
-    while measure_text(text + "…", font_key) > max_width and len(text) > 3:
-        text = text[:-1]
-    return text + "…"
+def fit_text_no_truncate(text: str, font_keys: list, max_width: float) -> tuple:
+    """
+    Fit text within max_width by trying a list of font keys in order.
+    Returns (fitted_text, font_key_used). Never truncates with ellipsis.
+    """
+    for font_key in font_keys:
+        if font_key in FONT_REGISTRY:
+            if measure_text(text, font_key) <= max_width:
+                return text, font_key
+    # If none fit, return the smallest font key (will overflow slightly but no truncation)
+    return text, font_keys[-1]
 
 
 def draw_wrapped_text(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
                       font_key: str, color: tuple, max_width: float,
                       max_lines: int = 2, line_spacing: float = 1.2) -> list:
-    """Draw word-wrapped text, truncating if necessary. Returns lines drawn."""
+    """Draw word-wrapped text. Returns lines drawn."""
     font = FONT_REGISTRY[font_key]
     words = text.split()
     lines = []
@@ -118,124 +143,98 @@ def draw_wrapped_text(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
             if current_line:
                 lines.append(current_line)
             current_line = word
-            if len(lines) >= max_lines:
+            if len(lines) >= max_lines - 1:
                 break
 
     if current_line and len(lines) < max_lines:
         lines.append(current_line)
 
-    # Truncate any line that still overflows
-    for idx, line in enumerate(lines):
-        while measure_text(line + "…", font_key) > max_width and len(line) > 3:
-            line = line[:-1]
-        lines[idx] = line if measure_text(line, font_key) <= max_width else line[:-1] + "…"
+    line_height = font.getbbox("Ag")[3] - font.getbbox("Ag")[1]
+    for i, line in enumerate(lines):
+        draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
 
-    y_pos = y
-    for line in lines:
-        draw.text((x, y_pos), line, font=font, fill=color)
-        y_pos += int(font.size * line_spacing)
     return lines
 
 
-# ─── Icon drawing ───
-def draw_icon(draw, x, y, size, icon_type, color=FOREGROUND):
-    """Draw simple geometric icons."""
-    half = size // 2
-    cx, cy = x + half, y + half
-    r = half - 1
-    if icon_type == 'crash':  # down triangle
-        draw.polygon([(cx, cy+r), (cx-r, cy-r), (cx+r, cy-r)], fill=color)
-    elif icon_type == 'war':  # explosion-ish
-        draw.polygon([(cx, cy-r), (cx+r//2, cy), (cx, cy+r), (cx-r//2, cy)], fill=color)
-    elif icon_type == 'gov':  # building
-        draw.rectangle([cx-r, cy-r//2, cx+r, cy+r], outline=color, width=1)
-        draw.rectangle([cx-r//2, cy-r, cx+r//2, cy-r//2], fill=color)
-    elif icon_type == 'money':  # dollar
-        draw.text((cx - 3, cy - 6), "$", font=FONT_REGISTRY['cell_detail'], fill=color)
-    elif icon_type == 'tech':  # chip
-        draw.rectangle([cx-r, cy-r, cx+r, cy+r], outline=color, width=1)
-        draw.line([cx-r, cy, cx+r, cy], fill=color)
-        draw.line([cx, cy-r, cx, cy+r], fill=color)
-    elif icon_type == 'climate':  # thermometer
-        draw.rectangle([cx-2, cy-r, cx+2, cy+r], fill=color)
-        draw.ellipse([cx-4, cy+r-4, cx+4, cy+r+4], fill=color)
-    elif icon_type == 'health':  # cross
-        draw.rectangle([cx-r//2, cy-r, cx+r//2, cy+r], fill=color)
-        draw.rectangle([cx-r, cy-r//2, cx+r, cy+r//2], fill=color)
-    elif icon_type == 'disaster':  # wave
-        draw.arc([cx-r, cy-r, cx+r, cy+r], 0, 180, fill=color, width=2)
-    elif icon_type == 'politics':  # flag
-        draw.line([cx, cy-r, cx, cy+r], fill=color, width=2)
-        draw.polygon([(cx, cy-r), (cx+r, cy-r+4), (cx, cy-r+8)], fill=color)
-    elif icon_type == 'court':  # gavel
-        draw.rectangle([cx-r, cy-r//2, cx+r, cy+r//2], fill=color)
-        draw.line([cx, cy+r//2, cx, cy+r], fill=color, width=2)
-    elif icon_type == 'diplomacy':  # handshake
-        draw.ellipse([cx-r, cy-r//2, cx, cy+r//2], outline=color, width=1)
-        draw.ellipse([cx, cy-r//2, cx+r, cy+r//2], outline=color, width=1)
-    elif icon_type == 'tech2':  # AI brain
-        draw.ellipse([cx-r, cy-r, cx+r, cy+r], outline=color, width=1)
-        draw.line([cx-r//2, cy, cx+r//2, cy], fill=color)
-        draw.line([cx, cy-r//2, cx, cy+r//2], fill=color)
-    elif icon_type == 'nuclear':  # radiation
-        import math
-        for i in range(3):
-            ang = i * 120
-            x1 = cx + int((r-2) * math.cos(math.radians(ang)))
-            y1 = cy + int((r-2) * math.sin(math.radians(ang)))
-            x2 = cx + int(r * math.cos(math.radians(ang)))
-            y2 = cy + int(r * math.sin(math.radians(ang)))
-            draw.line([x1, y1, x2, y2], fill=color, width=2)
-        draw.ellipse([cx-3, cy-3, cx+3, cy+3], fill=color)
-    elif icon_type == 'fire':  # flame
-        draw.polygon([(cx, cy-r), (cx-r//2, cy), (cx, cy+r//2), (cx+r//2, cy)], fill=color)
-    elif icon_type == 'quake':  # seismograph
-        draw.line([cx-r, cy, cx-r//2, cy-r, cx, cy+r, cx+r//2, cy-r, cx+r, cy], fill=color, width=1)
-    elif icon_type == 'protest':  # raised fist
-        draw.rectangle([cx-3, cy-r, cx+3, cy], fill=color)
-        draw.polygon([(cx-5, cy), (cx+5, cy), (cx, cy+r)], fill=color)
-    elif icon_type == 'royal':  # crown
-        draw.polygon([(cx-r, cy+r), (cx-r, cy-r//2), (cx, cy-r), (cx+r, cy-r//2), (cx+r, cy+r)], outline=color, width=1)
-    elif icon_type == 'award':  # medal
-        draw.ellipse([cx-r, cy-r, cx+r, cy+r], outline=color, width=1)
-        draw.rectangle([cx-2, cy+r, cx+2, cy+r+4], fill=color)
-    elif icon_type == 'tree':  # tree
-        draw.rectangle([cx-1, cy, cx+1, cy+r], fill=color)
-        draw.ellipse([cx-r, cy-r, cx+r, cy], outline=color, width=1)
-    elif icon_type == 'satellite':  # satellite
-        draw.rectangle([cx-r, cy-r//2, cx+r, cy+r//2], outline=color, width=1)
-        draw.line([cx-r, cy, cx-r*2, cy-r], fill=color, width=1)
-        draw.line([cx+r, cy, cx+r*2, cy+r], fill=color, width=1)
-    else:  # default dot
-        draw.ellipse([cx-r, cy-r, cx+r, cy+r], fill=color)
+# ═══════════════════════════════════════════════════════════════
+# Icon drawing
+# ═══════════════════════════════════════════════════════════════
+def draw_icon(draw: ImageDraw.ImageDraw, x: int, y: int, size: int, name: str, color: tuple):
+    """Draw a simple symbolic icon."""
+    cx, cy = x + size // 2, y + size // 2
+    r = size // 2 - 1
+    if name == 'war':
+        draw.line([(cx - r, cy - r), (cx + r, cy + r)], fill=color, width=2)
+        draw.line([(cx + r, cy - r), (cx - r, cy + r)], fill=color, width=2)
+    elif name == 'money':
+        draw.rectangle([cx - r, cy - r, cx + r, cy + r], outline=color, width=2)
+        draw.line([(cx, cy - r), (cx, cy + r)], fill=color, width=2)
+        draw.line([(cx - r, cy), (cx + r, cy)], fill=color, width=2)
+    elif name == 'diplomacy':
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=2)
+        draw.line([(cx, cy - r), (cx, cy + r)], fill=color, width=2)
+    elif name == 'gov':
+        draw.polygon([(cx, cy - r), (cx - r, cy + r), (cx + r, cy + r)], outline=color, width=2)
+    elif name == 'tech':
+        draw.rectangle([cx - r, cy - r, cx + r, cy + r], outline=color, width=2)
+        draw.rectangle([cx - r//2, cy - r//2, cx + r//2, cy + r//2], fill=color)
+    elif name == 'climate':
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=2)
+        draw.line([(cx, cy), (cx, cy - r)], fill=color, width=2)
+        draw.line([(cx, cy), (cx + r//2, cy - r//2)], fill=color, width=2)
+    elif name == 'disaster':
+        draw.polygon([(cx, cy - r), (cx - r, cy + r), (cx + r, cy + r)], fill=color)
+    elif name == 'nuclear':
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=2)
+        draw.line([(cx - r, cy), (cx + r, cy)], fill=color, width=2)
+        draw.line([(cx, cy - r), (cx, cy + r)], fill=color, width=2)
+    elif name == 'protest':
+        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color, width=2)
+        draw.line([(cx, cy + r//2), (cx, cy + r)], fill=color, width=3)
+    elif name == 'royal':
+        draw.polygon([(cx, cy - r), (cx - r//2, cy), (cx, cy + r//2), (cx + r//2, cy)], fill=color)
+    elif name == 'crash':
+        draw.line([(cx - r, cy + r), (cx + r, cy - r)], fill=color, width=3)
+    else:
+        draw.rectangle([x, y, x + size, y + size], outline=color, width=1)
 
 
-# ─── Main render function ───
-def render_poster() -> None:
-    """Generate the 1024x1024 news poster and save as entry.png."""
+# ═══════════════════════════════════════════════════════════════
+# Main render function
+# ═══════════════════════════════════════════════════════════════
+def render_poster():
     canvas = Image.new('RGB', (CANVAS_WIDTH, CANVAS_HEIGHT), BACKGROUND)
     draw = ImageDraw.Draw(canvas)
 
-    # Layout constants
     MARGIN = 16
     GUTTER = 8
-    cursor_y = MARGIN
 
     # ═══════════════════════════════════════════════════════════════
     # MASTHEAD
     # ═══════════════════════════════════════════════════════════════
-    masthead_text = "THE WORLD — THURSDAY 3 DECEMBER 2026"
-    draw.text((MARGIN, cursor_y), masthead_text, font=FONT_REGISTRY['masthead'], fill=FOREGROUND)
-    cursor_y += 36
-    subtitle_text = "1,000-POINT EDITION · 48 STORIES · 15 REGIONS"
-    draw.text((MARGIN, cursor_y), subtitle_text, font=FONT_REGISTRY['subtitle'], fill=ACCENT_GOLD)
+    cursor_y = MARGIN
+    draw.text(
+        (MARGIN, cursor_y),
+        "NEWS IMAGE",
+        font=FONT_REGISTRY['masthead'],
+        fill=ACCENT_GOLD
+    )
+    cursor_y += 32
+    draw.text(
+        (MARGIN, cursor_y),
+        "THURSDAY 3 DECEMBER 2026 · 15 REGIONS",
+        font=FONT_REGISTRY['subtitle'],
+        fill=MUTED_TEXT
+    )
     cursor_y += 28
-    # Divider line
-    draw.line([(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)], fill=(60, 60, 70), width=2)
-    cursor_y += 16
+    draw.line(
+        [(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)],
+        fill=(60, 60, 70), width=1
+    )
+    cursor_y += 12
 
     # ═══════════════════════════════════════════════════════════════
-    # HERO BAND (3 stories)
+    # HERO CARDS (3)
     # ═══════════════════════════════════════════════════════════════
     hero_height = 130
     hero_top_y = cursor_y
@@ -243,9 +242,9 @@ def render_poster() -> None:
 
     hero_stories = [
         {
-            'number': '−18%',
+            'number': '−$300B',
             'label': 'BITCOIN CRASH',
-            'detail': 'Broad crypto selloff wipes $300B; BTC tests $85K',
+            'detail': 'Broad selloff wipes ~$300B; BTC trades ~$85K',
             'color': RED_ALERT,
             'icon': 'crash',
             'region': 'USA'
@@ -259,9 +258,9 @@ def render_poster() -> None:
             'region': 'UKR'
         },
         {
-            'number': 'PASS',
-            'label': 'US CONGRESS EPSTEIN BILL',
-            'detail': 'House approves declassification of Epstein files; Senate next',
+            'number': 'HOUSE',
+            'label': 'CONGRESS PASSES EPSTEIN FILES BILL',
+            'detail': 'House approves declassification; Senate next',
             'color': BLUE_INFO,
             'icon': 'gov',
             'region': 'USA'
@@ -270,34 +269,28 @@ def render_poster() -> None:
 
     for idx, story in enumerate(hero_stories):
         story_x = MARGIN + idx * (hero_width + GUTTER)
-        # Background panel color depends on severity
         panel_fill = (30, 28, 28) if story['color'] == RED_ALERT else (28, 30, 38)
         draw.rectangle(
             [story_x, hero_top_y, story_x + hero_width, hero_top_y + hero_height],
             fill=panel_fill, outline=story['color'], width=2
         )
-        # Region color bar at top of panel
         draw.rectangle(
             [story_x, hero_top_y, story_x + hero_width, hero_top_y + 4],
             fill=story['color']
         )
-        # Icon
         draw_icon(draw, story_x + 16, hero_top_y + 16, 32, story['icon'], story['color'])
-        # Large number
         draw.text(
             (story_x + 16, hero_top_y + 52),
             story['number'],
             font=FONT_REGISTRY['hero_num'],
             fill=story['color']
         )
-        # Label
         draw.text(
             (story_x + 16, hero_top_y + 104),
             story['label'],
             font=FONT_REGISTRY['hero_label'],
             fill=FOREGROUND
         )
-        # Detail text (wrapped to 2 lines)
         draw_wrapped_text(
             draw,
             story_x + 16,
@@ -329,33 +322,26 @@ def render_poster() -> None:
     )
     map_top_y += 24
 
-    # Map drawing area
     map_left = MARGIN
     map_width = CANVAS_WIDTH - 2 * MARGIN
     map_inner_height = 80
 
-    # Rough continent polygons
     continents = [
-        # Americas
         [(map_left + 20, map_top_y + 60), (map_left + 80, map_top_y + 20),
          (map_left + 140, map_top_y + 10), (map_left + 160, map_top_y + 40),
          (map_left + 140, map_top_y + 70), (map_left + 60, map_top_y + 70)],
-        # Europe / Africa
         [(map_left + 320, map_top_y + 15), (map_left + 420, map_top_y + 10),
          (map_left + 440, map_top_y + 35), (map_left + 400, map_top_y + 60),
          (map_left + 320, map_top_y + 55)],
-        # Asia
         [(map_left + 500, map_top_y + 10), (map_left + 700, map_top_y + 8),
          (map_left + 720, map_top_y + 35), (map_left + 680, map_top_y + 65),
          (map_left + 520, map_top_y + 60)],
-        # Oceania
         [(map_left + 820, map_top_y + 45), (map_left + 860, map_top_y + 40),
          (map_left + 880, map_top_y + 60), (map_left + 840, map_top_y + 65)],
     ]
     for polygon in continents:
         draw.polygon(polygon, outline=(70, 70, 80), fill=(35, 35, 40), width=1)
 
-    # Pin markers with region labels
     pin_markers = [
         (map_left + 100, map_top_y + 45, 'AMER', BLUE_INFO),
         (map_left + 380, map_top_y + 35, 'EUR', BLUE_INFO),
@@ -368,10 +354,8 @@ def render_poster() -> None:
         (map_left + 850, map_top_y + 55, 'OCE', CYAN_UN),
     ]
     for px, py, label, pin_color in pin_markers:
-        # Pin circle
         draw.ellipse([px - 5, py - 5, px + 5, py + 5], fill=pin_color, outline=FOREGROUND, width=1)
         draw.ellipse([px - 2, py - 2, px + 2, py + 2], fill=BACKGROUND)
-        # Region label
         draw.text(
             (px - 10, py + 10),
             label,
@@ -387,103 +371,77 @@ def render_poster() -> None:
     cursor_y += 10
 
     # ═══════════════════════════════════════════════════════════════
-    # DENSE GRID: 6 cols x 8 rows = 48 cells
+    # DENSE GRID: 6 cols x 8 rows = up to 48 cells
     # ═══════════════════════════════════════════════════════════════
-    grid_columns = 6
-    grid_rows = 8
-    cell_width = (CANVAS_WIDTH - 2 * MARGIN - (grid_columns - 1) * GUTTER) // grid_columns
-    cell_height = 62  # fits icon + label + detail line
-
-    grid_stories = [
-        ("Kyiv", "09:57", "Mall strike kills 4", "Russian missile hits shopping center", "war", "UKR"),
-        ("Moscow", "06:12", "Claims 918 drones downed", "Overnight air defense tally", "war", "RUS"),
-        ("Berlin", "11:40", "Summons Russian envoy", "Embassy damaged in Kyiv strike", "diplomacy", "DEU"),
-        ("Washington", "18:05", "House passes Epstein bill", "Declassification measure advances", "gov", "USA"),
-        ("London", "09:15", "King cancels trip", "Health concerns delay state visit", "royal", "GBR"),
-        ("Paris", "10:30", "Barnier survives vote", "No-confidence motion fails", "politics", "FRA"),
-        ("Beijing", "04:00", "Yuan at 16-month low", "PBOC signals tolerance", "money", "CHN"),
-        ("Seoul", "02:50", "Yoon declares emergency", "Opposition calls martial law", "politics", "KOR"),
-        ("Tokyo", "01:20", "BOJ holds rates steady", "Wage growth watches", "money", "JPN"),
-        ("Sydney", "00:45", "Albanese wins referendum", "Indigenous voice rejected", "politics", "AUS"),
-        ("New Delhi", "03:30", "Monsoon deficit 18%", "Rice sowing lagging", "climate", "IND"),
-        ("Dhaka", "02:10", "Hasina reshuffles cabinet", "Protests ease slightly", "politics", "BGD"),
-        ("Islamabad", "04:45", "IMF tranche released", "$1.1B disbursed", "money", "PAK"),
-        ("Tehran", "06:00", "Enrichment at 60%", "IAEA reports new highs", "nuclear", "IRN"),
-        ("Riyadh", "07:30", "OPEC+ delays meeting", "Output cuts uncertain", "money", "SAU"),
-        ("Jerusalem", "08:00", "Gaza death toll 44K", "Hamas rejects ceasefire", "war", "ISR"),
-        ("Ramallah", "08:05", "PA seeks UN vote", "Statehood recognition push", "diplomacy", "PAL"),
-        ("Damascus", "05:50", "Assad meets Putin", "Russian bases extended", "diplomacy", "SYR"),
-        ("Beirut", "07:10", "Hezbollah drone hits", "Northern Israel on alert", "war", "LBN"),
-        ("Ankara", "06:40", "Inflation hits 61%", "Central bank holds rate", "money", "TUR"),
-        ("Cairo", "06:20", "Sisi wins third term", "Opposition boycotts", "politics", "EGY"),
-        ("Khartoum", "05:30", "War enters month 20", "Famine spreads west", "war", "SDN"),
-        ("Nairobi", "04:15", "Tax protests resume", "Police use tear gas", "protest", "KEN"),
-        ("Pretoria", "05:00", "ANC loses majority", "Coalition talks start", "politics", "ZAF"),
-        ("Lagos", "04:55", "Naira hits record low", "CBN intervenes", "money", "NGA"),
-        ("Kinshasa", "03:40", "M23 advances east", "Rwanda denies support", "war", "COD"),
-        ("Caracas", "14:30", "Maduro claims victory", "Opposition disputes count", "politics", "VEN"),
-        ("Buenos Aires", "12:00", "Milei cuts 70K jobs", "Inflation slows to 4%", "money", "ARG"),
-        ("Santiago", "11:45", "Pension reform passes", "Congress approves overhaul", "politics", "CHL"),
-        ("Bogota", "13:20", "ELN ceasefire extended", "Peace talks resume", "diplomacy", "COL"),
-        ("Mexico City", "15:00", "Sheinbaum sworn in", "First woman president", "politics", "MEX"),
-        ("Ottawa", "16:15", "Trudeau faces caucus", "Leadership pressure builds", "politics", "CAN"),
-        ("Brasilia", "14:00", "Lula vetoes bill", "Congress may override", "politics", "BRA"),
-        ("Havana", "14:45", "Blackouts continue", "Grid collapse enters day 3", "disaster", "CUB"),
-        ("Port-au-Prince", "15:30", "Gangs control 80%", "Kenya police deploy", "war", "HTI"),
-        ("Kabul", "02:30", "Taliban bans education", "Women barred from med school", "politics", "AFG"),
-        ("Kuala Lumpur", "00:10", "Anwar pushes reform", "Anti-corruption drive", "politics", "MYS"),
-        ("Bangkok", "00:55", "Thaksin returns home", "Paroled after 15 years", "politics", "THA"),
-        ("Hanoi", "01:40", "Party chief re-elected", "Anti-graft purge continues", "politics", "VNM"),
-        ("Jakarta", "23:50", "Prabowo takes office", "Defense minister president", "politics", "IDN"),
-        ("Manila", "00:35", "Marcos-Duterte feud", "VP resigns cabinet post", "politics", "PHL"),
-        ("Singapore", "23:20", "Wong sworn in as PM", "Leadership transition done", "politics", "SGP"),
-        ("Taipei", "23:05", "TSMC Arizona delay", "Chip plant to 2027", "tech", "TWN"),
-        ("Warsaw", "10:00", "Tusk faces farmers", "EU border protests grow", "protest", "POL"),
-        ("Budapest", "10:50", "Orban defies EU", "Rule-of-law funds frozen", "politics", "HUN"),
-        ("Prague", "11:15", "Czech EU presidency", "Green deal focus", "politics", "CZE"),
-        ("Vienna", "11:30", "Nehammer coalition", "FPÖ kept out of govt", "politics", "AUT"),
-        ("Stockholm", "11:20", "NATO: Sweden ready", "Final ratification done", "diplomacy", "SWE"),
-        ("Oslo", "12:05", "Oil fund hits $1.7T", "Sovereign wealth record", "money", "NOR"),
-        ("Copenhagen", "10:45", "Denmark leads wind", "Offshore farm record", "climate", "DNK"),
-        ("Helsinki", "12:30", "Border stays closed", "Russia hybrid threat", "diplomacy", "FIN"),
-        ("Reykjavik", "13:00", "Volcano erupts again", "Grindavik evacuated", "disaster", "ISL"),
-        ("Dublin", "12:50", "Apple tax €13B paid", "EU case concluded", "money", "IRL"),
-        ("Lisbon", "13:15", "Socialists win snap", "Minority government", "politics", "PRT"),
-        ("Madrid", "13:30", "Sanchez survives vote", "Catalan support holds", "politics", "ESP"),
-        ("Rome", "13:45", "Meloni cuts migration", "Albania deal active", "politics", "ITA"),
-        ("Athens", "14:00", "Mitsotakis visits US", "F-35 purchase confirmed", "diplomacy", "GRC"),
-        ("Bucharest", "14:15", "Ciolacu leads polls", "Elections approaching", "politics", "ROU"),
-        ("Sofia", "14:30", "Rotation govt forms", "Third election in year", "politics", "BGR"),
-        ("Zagreb", "14:45", "Croatia joins Schengen", "Full membership done", "diplomacy", "HRV"),
-        ("Ljubljana", "15:00", "Golob climate push", "Green transition law", "climate", "SVN"),
-        ("Bratislava", "15:15", "Fico survives vote", "Protesters demand exit", "politics", "SVK"),
-        ("Vilnius", "15:30", "Lithuania arms Taiwan", "China protests sharply", "diplomacy", "LTU"),
-        ("Riga", "15:45", "Rail Baltica starts", "EU gauge track begins", "tech", "LVA"),
-        ("Tallinn", "16:00", "Estonia 5G ready", "Huawei fully removed", "tech", "EST"),
-        ("Minsk", "16:15", "Lukashenko extends", "Seventh term sought", "politics", "BLR"),
-        ("Chisinau", "16:30", "Sandu wins runoff", "EU path confirmed", "diplomacy", "MDA"),
-        ("Tbilisi", "16:45", "Protests enter week 3", "Foreign agents law back", "protest", "GEO"),
-        ("Yerevan", "17:00", "Pashinyan concedes", "Border deal signed", "diplomacy", "ARM"),
-        ("Baku", "17:15", "COP29 prep begins", "Oil state hosts climate", "climate", "AZE"),
-        ("Astana", "17:30", "Tokayev reforms stall", "Parliament resists", "politics", "KAZ"),
-        ("Bishkek", "17:45", "Japarov consolidates", "Constitutional changes", "politics", "KGZ"),
-        ("Dushanbe", "18:00", "Rahmon dynasty firm", "Son named successor", "politics", "TJK"),
-        ("Ashgabat", "18:15", "Berdimuhamedov cult", "Golden statues multiply", "politics", "TKM"),
-        ("Ulaanbaatar", "18:30", "Oyu Tolgoi dispute", "Rio Tinto talks stall", "money", "MNG"),
-        ("Pyongyang", "18:45", "Kim tests new ICBM", "Solid-fuel Hwasong-19", "nuclear", "PRK"),
-    ]
-
-    # Trim to exactly 48 stories
-    grid_stories = grid_stories[:48]
-
     draw.text(
         (MARGIN, cursor_y),
-        "THE GRID — 48 STORIES",
+        "WORLD GRID — 46 STORIES",
         font=FONT_REGISTRY['section'],
         fill=ACCENT_GOLD
     )
     cursor_y += 24
+
+    grid_columns = 6
+    grid_rows = 8
+    cell_width = (CANVAS_WIDTH - 2 * MARGIN - (grid_columns - 1) * GUTTER) // grid_columns
+    cell_height = 62
+
     grid_top_y = cursor_y
+
+    # FACT SHEET GRID STORIES (46 stories, SKIP lines omitted)
+    grid_stories = [
+        ("Kyiv", "09:57", "Mall strike kills 4", "Russian missile hits shopping center", "war", "UKR"),
+        ("Moscow", "06:12", "918 drones claim", "Overnight air defense tally", "war", "RUS"),
+        ("Berlin", "11:40", "Envoy summoned", "Embassy damaged in Kyiv strike", "diplomacy", "DEU"),
+        ("Washington", "18:05", "Epstein bill passed", "House approves declassification; Senate next", "gov", "USA"),
+        ("New York", "14:30", "Bitcoin plunges", "Broad selloff wipes ~$300B; BTC ~$85K", "money", "USA"),
+        ("Washington", "15:20", "Huang to testify", "Nvidia CEO Senate hearing on chips", "tech", "USA"),
+        ("Brussels", "10:15", "Meta faces EU case", "Antitrust probe escalates", "tech", "EU"),
+        ("Geneva", "08:00", "El Niño record", "WMO confirms strongest on record", "climate", "UN"),
+        ("Vatican City", "12:00", "Pope condemns attacks", "Calls for civilian protection", "diplomacy", "VAT"),
+        ("Jerusalem", "13:10", "Outposts demolished", "West Bank settler violence spikes", "war", "ISR"),
+        ("Tel Aviv", "16:40", "Eisenkot near govt", "Former IDF chief joins coalition talks", "politics", "ISR"),
+        ("Gaza City", "07:30", "Gaza tents flooded", "Winter rains displace thousands", "disaster", "PAL"),
+        ("Sanaa", "09:20", "Houthi strike", "Red Sea shipping lane targeted", "war", "YEM"),
+        ("Tianjin", "05:45", "Kim tours Tianjin", "North Korea leader visits China port", "diplomacy", "CHN"),
+        ("Kuala Lumpur", "04:50", "Muhyiddin acquitted", "Former PM cleared of corruption", "politics", "MYS"),
+        ("Dhaka", "03:40", "Hasina defers return", "Ex-PM stays abroad amid unrest", "politics", "BGD"),
+        ("Kathmandu", "06:30", "Nepal floods toll", "Monsoon deaths pass 200", "disaster", "NPL"),
+        ("Copenhagen", "10:40", "Denmark-France pact", "Defense cooperation deepens", "diplomacy", "DNK"),
+        ("Warsaw", "11:05", "NATO air gap warn", "Eastern flank coverage shortfall", "diplomacy", "POL"),
+        ("Paris", "12:25", "France hottest year", "Météo-France confirms 2026 record", "climate", "FRA"),
+        ("Bonn", "09:10", "COP31 reforms", "UN climate process overhaul agreed", "climate", "UN"),
+        ("Tokyo", "02:40", "Japan stays alert", "JMA maintains quake advisory", "disaster", "JPN"),
+        ("Chubut", "02:06", "Argentina plant fire", "LNG facility blaze contained", "disaster", "ARG"),
+        ("Caracas", "17:20", "Venezuela quake bill", "Assembly funds seismic upgrades", "politics", "VEN"),
+        ("Khartoum", "11:30", "Sudan food shock", "WFP warns 25M at risk", "disaster", "SDN"),
+        ("Cairo", "06:31", "Egypt academy drills", "Military exercise with US begins", "diplomacy", "EGY"),
+        ("Rome", "09:35", "Vatican abuse report", "Pontifical commission releases data", "diplomacy", "VAT"),
+        ("Stockholm", "07:15", "Words of 2026 list", "SAOL adds 'krismyndighet' etc", "culture", "SWE"),
+        ("San Francisco", "16:00", "Post-quantum push", "NIST standards drive migration", "tech", "USA"),
+        ("Los Angeles", "05:40", "SoCal storm cleanup", "Atmospheric river damage assessed", "disaster", "USA"),
+        ("Washington", "17:10", "FAA outage cause", "NOTAM system fault identified", "tech", "USA"),
+        ("Washington", "14:05", "Supreme Court AR-15", "Justices hear bump-stock case", "gov", "USA"),
+        ("Washington", "13:30", "Sanders AI warning", "Senator calls emergency hearing", "tech", "USA"),
+        ("Washington", "12:50", "Iran funding standoff", "Treasury sanctions evasion probe", "diplomacy", "USA"),
+        ("Texas", "15:45", "Fort Hood execution", "Military carries out death penalty", "gov", "USA"),
+        ("Washington", "19:00", "IMF/World Bank snub", "Global South boycotts meetings", "money", "USA"),
+        ("London", "08:20", "Harry security ruling", "High Court denies police protection", "royal", "GBR"),
+        ("Omaha", "16:30", "Buffett dies", "Berkshire legend passes at 96", "money", "USA"),
+        ("Brussels", "09:00", "EU visa tightening", "Schengen entry rules hardened", "politics", "EU"),
+        ("Oslo", "12:10", "Nobel chief ousted", "Committee chair removed", "culture", "NOR"),
+        ("Manaus", "13:45", "Amazon fires surge", "INPE detects record hotspots", "climate", "BRA"),
+        ("New York", "23:00", "Rockefeller tree lit", "Annual ceremony draws crowds", "culture", "USA"),
+        ("Beijing", "04:20", "China anti-satellite test", "PLA demonstrates ASAT capability", "tech", "CHN"),
+        ("Geneva", "13:00", "Guterres planetary pressure", "UN chief warns of compounding crises", "climate", "UN"),
+        ("Rome", "08:10", "49M food insecurity", "FAO report: hunger rises", "climate", "UN"),
+        ("Gaza", "10:00", "Peacekeeping to Gaza", "UN mission deploys in 60 days", "diplomacy", "PAL"),
+    ]
+
+    # Font key lists for fitting text (largest to smallest)
+    label_font_keys = ['cell_label_13', 'cell_label_12', 'cell_label_11', 'cell_label_10']
+    detail_font_keys = ['cell_detail_11', 'cell_detail_10']
+    ticker_font_keys = ['ticker_12', 'ticker_11', 'ticker_10']
 
     for row_idx in range(grid_rows):
         for col_idx in range(grid_columns):
@@ -511,25 +469,27 @@ def render_poster() -> None:
             # Icon
             draw_icon(draw, cell_left + 8, cell_top + 6, 18, icon_name, region_color)
 
-            # Bold label (3-5 words)
+            # Bold label - fit by reducing font size down to 10px, NO truncation
             label_left = cell_left + 30
-            truncated_label = truncate_to_fit(label, 'cell_label', cell_width - 38)
+            max_label_width = cell_width - 38
+            fitted_label, label_font_key = fit_text_no_truncate(label, label_font_keys, max_label_width)
             draw.text(
                 (label_left, cell_top + 6),
-                truncated_label,
-                font=FONT_REGISTRY['cell_label'],
+                fitted_label,
+                font=FONT_REGISTRY[label_font_key],
                 fill=FOREGROUND
             )
 
-            # Detail line with dateline
+            # Detail line with dateline - fit by reducing font size
             detail_text = f"{city}, {time_utc} UTC — {detail}"
             detail_left = cell_left + 8
             detail_top = cell_top + 26
-            truncated_detail = truncate_to_fit(detail_text, 'cell_detail', cell_width - 16)
+            max_detail_width = cell_width - 16
+            fitted_detail, detail_font_key = fit_text_no_truncate(detail_text, detail_font_keys, max_detail_width)
             draw.text(
                 (detail_left, detail_top),
-                truncated_detail,
-                font=FONT_REGISTRY['cell_detail'],
+                fitted_detail,
+                font=FONT_REGISTRY[detail_font_key],
                 fill=MUTED_TEXT
             )
 
@@ -541,28 +501,26 @@ def render_poster() -> None:
     cursor_y += 10
 
     # ═══════════════════════════════════════════════════════════════
-    # BOTTOM TICKER
+    # BOTTOM TICKER - updated to match fact sheet
     # ═══════════════════════════════════════════════════════════════
     ticker_items = [
-        "Markets: BTC −18% · ETH −22% · S&P futures flat",
-        "War: 918 drones · Kyiv mall 4 dead · German embassy hit",
-        "Tech: Meta EU fine risk · Nvidia Senate · Post-quantum push",
-        "Climate: Record El Niño · 49M food insecure · Hottest year",
-        "Politics: Epstein bill passes · SCOTUS AR-15 · Sanders AI emergency",
-        "World: Kim in China · Muhyiddin free · Hasina stays · Buffett RIP",
+        "BTC −18% · $300B wiped · BTC ~$85K",
+        "Ukraine: 918 drones downed · Kyiv mall 4 dead · German embassy hit",
+        "Epstein bill: House passes declassification · Senate next",
+        "Meta EU antitrust · Nvidia CEO Senate · Post-quantum NIST",
+        "El Niño record · France hottest year · 49M food insecure",
+        "Kim in China · Muhyiddin acquitted · Hasina abroad · Buffett RIP",
     ]
     ticker_line = "  ·  ".join(ticker_items)
-    # Ticker background
     draw.rectangle(
         [MARGIN, cursor_y, CANVAS_WIDTH - MARGIN, cursor_y + 28],
         fill=(22, 22, 26), outline=(60, 60, 70), width=1
     )
-    # Truncate to fit width
-    ticker_line = truncate_to_fit(ticker_line, 'ticker', CANVAS_WIDTH - 2 * MARGIN - 16)
+    fitted_ticker, ticker_font_key = fit_text_no_truncate(ticker_line, ticker_font_keys, CANVAS_WIDTH - 2 * MARGIN - 16)
     draw.text(
         (MARGIN + 8, cursor_y + 6),
-        ticker_line,
-        font=FONT_REGISTRY['ticker'],
+        fitted_ticker,
+        font=FONT_REGISTRY[ticker_font_key],
         fill=MUTED_TEXT
     )
     cursor_y += 36
@@ -576,7 +534,7 @@ def render_poster() -> None:
     )
     cursor_y += 8
     footer_line1 = "DATE CHECK · 3 DEC 2026"
-    footer_line2 = "SOURCES: AP, REUTERS, DW, EURONEWS, BLOOMBERG, VATICAN NEWS · 48 STORIES / 6 WIRES"
+    footer_line2 = "SOURCES: AP, REUTERS, DW, EURONEWS, BLOOMBERG, VATICAN NEWS · 46 STORIES / 6 WIRES"
     draw.text(
         (MARGIN, cursor_y),
         footer_line1,

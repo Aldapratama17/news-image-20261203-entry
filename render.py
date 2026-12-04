@@ -61,6 +61,12 @@ def load_fonts():
     try:
         fonts['hero_num'] = ImageFont.truetype(dejavu_bold, 56)
         fonts['hero_label'] = ImageFont.truetype(dejavu_bold, 18)
+        fonts['hero_label_17'] = ImageFont.truetype(dejavu_bold, 17)
+        fonts['hero_label_16'] = ImageFont.truetype(dejavu_bold, 16)
+        fonts['hero_label_15'] = ImageFont.truetype(dejavu_bold, 15)
+        fonts['hero_label_14'] = ImageFont.truetype(dejavu_bold, 14)
+        fonts['hero_label_13'] = ImageFont.truetype(dejavu_bold, 13)
+        fonts['hero_label_12'] = ImageFont.truetype(dejavu_bold, 12)
         fonts['hero_detail'] = ImageFont.truetype(dejavu, 14)
         fonts['masthead'] = ImageFont.truetype(dejavu_bold, 28)
         fonts['subtitle'] = ImageFont.truetype(dejavu, 16)
@@ -96,111 +102,50 @@ def load_fonts():
         print(f"DejaVu load failed: {e}, using default")
         fonts['hero_num'] = ImageFont.load_default(size=56)
         fonts['hero_label'] = ImageFont.load_default(size=18)
+        for sz in range(12, 18):
+            fonts[f'hero_label_{sz}'] = ImageFont.load_default(size=sz)
         fonts['hero_detail'] = ImageFont.load_default(size=14)
         fonts['masthead'] = ImageFont.load_default(size=28)
         fonts['subtitle'] = ImageFont.load_default(size=16)
-        fonts['section'] = ImageFont.truetype(dejavu_bold, 18) if os.path.exists(dejavu_bold) else ImageFont.load_default(size=18)
-        fonts['cell_label_13'] = ImageFont.load_default(size=13)
-        fonts['cell_label_12'] = ImageFont.load_default(size=12)
-        fonts['cell_label_11'] = ImageFont.load_default(size=11)
-        fonts['cell_label_10'] = ImageFont.load_default(size=10)
-        fonts['cell_label_9'] = ImageFont.load_default(size=9)
-        fonts['cell_label_8'] = ImageFont.load_default(size=8)
-        fonts['cell_label_7'] = ImageFont.load_default(size=7)
-        fonts['cell_label_6'] = ImageFont.load_default(size=6)
-        fonts['cell_detail_11'] = ImageFont.load_default(size=11)
-        fonts['cell_detail_10'] = ImageFont.load_default(size=10)
-        fonts['cell_detail_9'] = ImageFont.load_default(size=9)
-        fonts['cell_detail_8'] = ImageFont.load_default(size=8)
-        fonts['cell_detail_7'] = ImageFont.load_default(size=7)
-        fonts['cell_detail_6'] = ImageFont.load_default(size=6)
-        fonts['ticker_12'] = ImageFont.load_default(size=12)
-        fonts['ticker_11'] = ImageFont.load_default(size=11)
-        fonts['ticker_10'] = ImageFont.load_default(size=10)
-        fonts['ticker_9'] = ImageFont.load_default(size=9)
-        fonts['ticker_8'] = ImageFont.load_default(size=8)
-        fonts['ticker_7'] = ImageFont.load_default(size=7)
-        fonts['ticker_6'] = ImageFont.load_default(size=6)
-        fonts['ticker_5'] = ImageFont.load_default(size=5)
-        fonts['ticker_4'] = ImageFont.load_default(size=4)
+        fonts['section'] = ImageFont.load_default(size=18)
+        for sz in range(6, 14):
+            fonts[f'cell_label_{sz}'] = ImageFont.load_default(size=sz)
+            fonts[f'cell_detail_{sz}'] = ImageFont.load_default(size=sz)
+        for sz in range(4, 13):
+            fonts[f'ticker_{sz}'] = ImageFont.load_default(size=sz)
         fonts['footer'] = ImageFont.load_default(size=11)
         fonts['footer_bold'] = ImageFont.load_default(size=11)
         fonts['map_label'] = ImageFont.load_default(size=10)
     return fonts
 
 
-# ─── Font cache ───
 FONT_REGISTRY = load_fonts()
 
 
-# ═══════════════════════════════════════════════════════════════
-# Text measurement helpers
-# ═══════════════════════════════════════════════════════════════
-def measure_text(text: str, font_key: str) -> float:
-    """Return pixel width of text rendered with the given font key."""
-    return FONT_REGISTRY[font_key].getlength(text)
+def measure_text(text: str, font_key: str) -> int:
+    font = FONT_REGISTRY[font_key]
+    bbox = font.getbbox(text)
+    return bbox[2] - bbox[0]
 
 
-def fit_text_no_truncate(text: str, font_keys: list, max_width: float) -> tuple:
-    """
-    Fit text within max_width by trying a list of font keys in order.
-    Returns (fitted_text, font_key_used). Never truncates with ellipsis.
-    """
+def fit_text_no_truncate(text: str, font_keys: list, max_width: int):
+    """Fit text by reducing font size, never truncating."""
     for font_key in font_keys:
-        if font_key in FONT_REGISTRY:
-            if measure_text(text, font_key) <= max_width:
-                return text, font_key
-    # If none fit, return the smallest font key (will overflow slightly but no truncation)
+        if measure_text(text, font_key) <= max_width:
+            return text, font_key
+    # If even smallest font doesn't fit, return with smallest font
     return text, font_keys[-1]
 
 
-def draw_wrapped_text(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
-                      font_key: str, color: tuple, max_width: float,
-                      max_lines: int = 2, line_spacing: float = 1.2) -> list:
-    """Draw word-wrapped text. Returns lines drawn."""
-    font = FONT_REGISTRY[font_key]
+def draw_wrapped_text_verified(draw, x, y, text, font_keys, color, max_width, max_lines=2, line_spacing=1.15, context=None):
+    """Draw wrapped text, verifying all lines fit. Returns (lines_drawn, font_key_used)."""
     words = text.split()
-    lines = []
-    current_line = ""
-
-    for word in words:
-        test_line = current_line + (" " if current_line else "") + word
-        if measure_text(test_line, font_key) <= max_width:
-            current_line = test_line
-        else:
-            if current_line:
-                lines.append(current_line)
-            current_line = word
-            if len(lines) >= max_lines - 1:
-                break
-
-    if current_line and len(lines) < max_lines:
-        lines.append(current_line)
-
-    line_height = font.getbbox("Ag")[3] - font.getbbox("Ag")[1]
-    for i, line in enumerate(lines):
-        draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
-
-    return lines
-
-
-def draw_wrapped_text_verified(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
-                                font_keys: list, color: tuple, max_width: float,
-                                max_lines: int = 2, line_spacing: float = 1.2,
-                                context: str = "") -> tuple:
-    """
-    Draw word-wrapped text trying multiple font sizes. Returns (lines_drawn, font_key_used).
-    Verifies each line fits within max_width. If text doesn't fit even at smallest font
-    with max_lines, shortens the text by dropping least important words.
-    """
+    
     for font_key in font_keys:
-        if font_key not in FONT_REGISTRY:
-            continue
         font = FONT_REGISTRY[font_key]
-        words = text.split()
         lines = []
         current_line = ""
-
+        
         for word in words:
             test_line = current_line + (" " if current_line else "") + word
             if measure_text(test_line, font_key) <= max_width:
@@ -211,10 +156,10 @@ def draw_wrapped_text_verified(draw: ImageDraw.ImageDraw, x: int, y: int, text: 
                 current_line = word
                 if len(lines) >= max_lines - 1:
                     break
-
+        
         if current_line and len(lines) < max_lines:
             lines.append(current_line)
-
+        
         # Verify all lines fit
         all_fit = all(measure_text(line, font_key) <= max_width for line in lines)
         if all_fit and len(lines) <= max_lines:
@@ -222,7 +167,7 @@ def draw_wrapped_text_verified(draw: ImageDraw.ImageDraw, x: int, y: int, text: 
             for i, line in enumerate(lines):
                 draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
             return lines, font_key
-
+    
     # If we get here, even smallest font with max_lines doesn't fit.
     # Shorten the text by dropping words from the end.
     shortest_font = font_keys[-1]
@@ -251,7 +196,7 @@ def draw_wrapped_text_verified(draw: ImageDraw.ImageDraw, x: int, y: int, text: 
             if context and len(lines) > 0 and measure_text(lines[-1], shortest_font) > max_width * 0.9:
                 print(f"  WARNING: {context} - text shortened to fit")
             return lines, shortest_font
-
+    
     # Fallback - just draw what we can
     font = FONT_REGISTRY[shortest_font]
     line_height = font.getbbox("Ag")[3] - font.getbbox("Ag")[1]
@@ -356,7 +301,7 @@ def render_poster():
         {
             'number': '918',
             'label': 'RUSSIA-UKRAINE ESCALATION',
-            'detail': 'Moscow claims 918 drones downed;\nKyiv mall strike kills 4; German embassy hit',
+            'detail': 'Moscow claims 918 drones downed; Kyiv mall strike kills 4.',
             'color': RED_ALERT,
             'icon': 'war',
             'region': 'UKR'
@@ -370,6 +315,8 @@ def render_poster():
             'region': 'USA'
         }
     ]
+
+    hero_label_font_keys = ['hero_label', 'hero_label_17', 'hero_label_16', 'hero_label_15', 'hero_label_14', 'hero_label_13', 'hero_label_12']
 
     for idx, story in enumerate(hero_stories):
         story_x = MARGIN + idx * (hero_width + GUTTER)
@@ -389,18 +336,22 @@ def render_poster():
             font=FONT_REGISTRY['hero_num'],
             fill=story['color']
         )
+        # Hero label - fit by reducing font size
+        max_label_width = hero_width - 32
+        fitted_label, label_font_key = fit_text_no_truncate(story['label'], hero_label_font_keys, max_label_width)
         draw.text(
             (story_x + 16, hero_top_y + 104),
-            story['label'],
-            font=FONT_REGISTRY['hero_label'],
+            fitted_label,
+            font=FONT_REGISTRY[label_font_key],
             fill=FOREGROUND
         )
-        draw_wrapped_text(
+        # Hero detail with verified wrapping
+        draw_wrapped_text_verified(
             draw,
             story_x + 16,
             hero_top_y + 124,
             story['detail'],
-            'hero_detail',
+            ['hero_detail'],
             MUTED_TEXT,
             hero_width - 32,
             max_lines=2
@@ -492,54 +443,56 @@ def render_poster():
 
     grid_top_y = cursor_y
 
-    # FACT SHEET GRID STORIES (46 stories, SKIP lines omitted)
+    # FACT SHEET GRID STORIES (46 stories)
+    # Format: (city, time_utc, label, short_detail, icon_name, region_code)
+    # short_detail: 2-4 word meaningful detail line (replaces the old long detail)
     grid_stories = [
-        ("Kyiv", "09:57", "Mall strike kills 4", "Russian missile hits shopping center", "war", "UKR"),
-        ("Moscow", "06:12", "918 drones claim", "Overnight air defense tally", "war", "RUS"),
-        ("Berlin", "11:40", "Envoy summoned", "Embassy damaged in Kyiv strike", "diplomacy", "DEU"),
-        ("Washington", "18:05", "Epstein bill passed", "House approves declassification; Senate next", "gov", "USA"),
-        ("New York", "14:30", "Bitcoin plunges", "Broad selloff wipes ~$300B; BTC ~$85K", "money", "USA"),
-        ("Washington", "15:20", "Huang to testify", "Nvidia CEO Senate hearing on chips", "tech", "USA"),
-        ("Brussels", "10:15", "Meta faces EU case", "Antitrust probe escalates", "tech", "EU"),
-        ("Geneva", "08:00", "El Niño record", "WMO confirms strongest on record", "climate", "UN"),
-        ("Vatican City", "12:00", "Pope condemns attacks", "Calls for civilian protection", "diplomacy", "VAT"),
-        ("Jerusalem", "13:10", "Outposts demolished", "West Bank settler violence spikes", "war", "ISR"),
-        ("Tel Aviv", "16:40", "Eisenkot near govt", "Former IDF chief joins coalition talks", "politics", "ISR"),
-        ("Gaza City", "07:30", "Gaza tents flooded", "Winter rains displace thousands", "disaster", "PAL"),
-        ("Sanaa", "09:20", "Houthi strike", "Red Sea shipping lane targeted", "war", "YEM"),
-        ("Tianjin", "05:45", "Kim tours Tianjin", "North Korea leader visits China port", "diplomacy", "CHN"),
-        ("Kuala Lumpur", "04:50", "Muhyiddin acquitted", "Former PM cleared of corruption", "politics", "MYS"),
-        ("Dhaka", "03:40", "Hasina defers return", "Ex-PM stays abroad amid unrest", "politics", "BGD"),
-        ("Kathmandu", "06:30", "Nepal floods toll", "Monsoon deaths pass 200", "disaster", "NPL"),
-        ("Copenhagen", "10:40", "Denmark-France pact", "Defense cooperation deepens", "diplomacy", "DNK"),
-        ("Warsaw", "11:05", "NATO air gap warn", "Eastern flank coverage shortfall", "diplomacy", "POL"),
-        ("Paris", "12:25", "France hottest year", "Météo-France confirms 2026 record", "climate", "FRA"),
-        ("Bonn", "09:10", "COP31 reforms", "UN climate process overhaul agreed", "climate", "UN"),
-        ("Tokyo", "02:40", "Japan stays alert", "JMA maintains quake advisory", "disaster", "JPN"),
-        ("Chubut", "02:06", "Argentina plant fire", "LNG facility blaze contained", "disaster", "ARG"),
-        ("Caracas", "17:20", "Venezuela quake bill", "Assembly funds seismic upgrades", "politics", "VEN"),
-        ("Khartoum", "11:30", "Sudan food shock", "WFP warns 25M at risk", "disaster", "SDN"),
-        ("Cairo", "06:31", "Egypt academy drills", "Military exercise with US begins", "diplomacy", "EGY"),
-        ("Rome", "09:35", "Vatican abuse report", "Pontifical commission releases data", "diplomacy", "VAT"),
-        ("Stockholm", "07:15", "Words of 2026 list", "SAOL adds 'krismyndighet' etc", "culture", "SWE"),
-        ("San Francisco", "16:00", "Post-quantum push", "NIST standards drive migration", "tech", "USA"),
-        ("Los Angeles", "05:40", "SoCal storm cleanup", "Atmospheric river damage assessed", "disaster", "USA"),
-        ("Washington", "17:10", "FAA outage cause", "NOTAM system fault identified", "tech", "USA"),
-        ("Washington", "14:05", "Supreme Court AR-15", "Justices hear bump-stock case", "gov", "USA"),
-        ("Washington", "13:30", "Sanders AI warning", "Senator calls emergency hearing", "tech", "USA"),
-        ("Washington", "12:50", "Iran funding standoff", "Treasury sanctions evasion probe", "diplomacy", "USA"),
-        ("Texas", "15:45", "Fort Hood execution", "Military carries out death penalty", "gov", "USA"),
-        ("Washington", "19:00", "IMF/World Bank snub", "Global South boycotts meetings", "money", "USA"),
-        ("London", "08:20", "Harry security ruling", "High Court denies police protection", "royal", "GBR"),
-        ("Omaha", "16:30", "Buffett dies", "Berkshire legend passes at 96", "money", "USA"),
-        ("Brussels", "09:00", "EU visa tightening", "Schengen entry rules hardened", "politics", "EU"),
-        ("Oslo", "12:10", "Nobel chief ousted", "Committee chair removed", "culture", "NOR"),
-        ("Manaus", "13:45", "Amazon fires surge", "INPE detects record hotspots", "climate", "BRA"),
-        ("New York", "23:00", "Rockefeller tree lit", "Annual ceremony draws crowds", "culture", "USA"),
-        ("Beijing", "04:20", "China anti-satellite test", "PLA demonstrates ASAT capability", "tech", "CHN"),
-        ("Geneva", "13:00", "Guterres planetary pressure", "UN chief warns of compounding crises", "climate", "UN"),
-        ("Rome", "08:10", "49M food insecurity", "FAO report: hunger rises", "climate", "UN"),
-        ("Gaza", "10:00", "Peacekeeping to Gaza", "UN mission deploys in 60 days", "diplomacy", "PAL"),
+        ("Kyiv", "09:57", "Mall strike kills 4", "strike hits mall", "war", "UKR"),
+        ("Moscow", "06:12", "918 drones claim", "overnight drone barrage", "war", "RUS"),
+        ("Berlin", "11:40", "Envoy summoned", "Berlin protests strike", "diplomacy", "DEU"),
+        ("Washington", "18:05", "Epstein bill passed", "House approves release", "gov", "USA"),
+        ("New York", "14:30", "Bitcoin plunges", "broad crypto selloff", "money", "USA"),
+        ("Washington", "15:20", "Huang to testify", "Senate AI hearing", "tech", "USA"),
+        ("Brussels", "10:15", "Meta faces EU case", "scammer probe", "tech", "EU"),
+        ("Geneva", "08:00", "El Niño record", "49M food risk", "climate", "UN"),
+        ("Vatican City", "12:00", "Pope condemns attacks", "West Bank sites", "diplomacy", "VAT"),
+        ("Jerusalem", "13:10", "Outposts demolished", "settler outposts razed", "war", "ISR"),
+        ("Tel Aviv", "16:40", "Eisenkot near govt", "coalition talks", "gov", "ISR"),
+        ("Gaza City", "07:30", "Gaza tents flooded", "winter rains hit", "disaster", "PAL"),
+        ("Damascus", "05:20", "Houthi strike", "Syrian officers killed", "war", "SYR"),
+        ("Beijing", "04:20", "Kim tours Tianjin", "day 3 China visit", "diplomacy", "CHN"),
+        ("Kuala Lumpur", "03:45", "Muhyiddin acquitted", "sedition charge dropped", "gov", "MYS"),
+        ("Dhaka", "03:40", "Hasina defers return", "sabotage fears cited", "gov", "BGD"),
+        ("Kathmandu", "02:15", "Nepal floods toll", "missing declared dead", "disaster", "NPL"),
+        ("Copenhagen", "09:50", "Denmark-France pact", "nuclear deterrence plan", "diplomacy", "DNK"),
+        ("Warsaw", "11:05", "NATO air gap warn", "air defence shortfall", "war", "POL"),
+        ("Paris", "12:25", "France hottest year", "2026 record heat", "climate", "FRA"),
+        ("Bonn", "09:10", "COP31 reforms", "talks collapsed", "climate", "DEU"),
+        ("Tokyo", "02:40", "Japan stays alert", "air patrol tensions", "war", "JPN"),
+        ("Buenos Aires", "17:20", "Argentina plant fire", "workers safe", "disaster", "ARG"),
+        ("Caracas", "17:20", "Venezuela quake bill", "$21.95B recovery", "politics", "VEN"),
+        ("Khartoum", "11:30", "Sudan food shock", "staples unaffordable", "disaster", "SDN"),
+        ("Cairo", "06:31", "Egypt academy drills", "civilian reach", "diplomacy", "EGY"),
+        ("Rome", "09:35", "Vatican abuse report", "orders faulted", "diplomacy", "VAT"),
+        ("Stockholm", "07:15", "Words of 2026 list", "El-Sayed, Hormuz", "culture", "SWE"),
+        ("San Francisco", "16:00", "Post-quantum push", "encryption upgrade", "tech", "USA"),
+        ("Los Angeles", "05:40", "SoCal storm cleanup", "storm aftermath", "disaster", "USA"),
+        ("Washington", "17:10", "FAA outage cause", "contractor blamed", "tech", "USA"),
+        ("Washington", "14:05", "Supreme Court AR-15", "ban case heard", "gov", "USA"),
+        ("Washington", "13:30", "Sanders AI warning", "AI emergency", "tech", "USA"),
+        ("Washington", "12:50", "Iran funding standoff", "war funding fight", "diplomacy", "USA"),
+        ("Texas", "15:45", "Fort Hood execution", "firing squad set", "gov", "USA"),
+        ("Washington", "19:00", "IMF/World Bank snub", "G20 guest list", "money", "USA"),
+        ("London", "08:20", "Harry security ruling", "no UK protection", "royal", "GBR"),
+        ("Omaha", "16:30", "Buffett dies", "legacy assessed", "money", "USA"),
+        ("Brussels", "09:00", "EU visa tightening", "Russian curbs", "politics", "EU"),
+        ("Oslo", "12:10", "Nobel chief ousted", "committee shakeup", "culture", "NOR"),
+        ("Manaus", "13:45", "Amazon fires surge", "El Niño toll", "climate", "BRA"),
+        ("New York", "23:00", "Rockefeller tree lit", "holiday season", "culture", "USA"),
+        ("Beijing", "04:20", "China anti-satellite test", "Pentagon confirms", "tech", "CHN"),
+        ("Geneva", "13:00", "Guterres planetary pressure", "UN chief warns", "climate", "UN"),
+        ("Rome", "08:10", "49M food insecurity", "WMO appeal", "climate", "UN"),
+        ("Gaza", "10:00", "Peacekeeping to Gaza", "within 60 days", "diplomacy", "PAL"),
     ]
 
     label_font_keys = ['cell_label_13', 'cell_label_12', 'cell_label_11', 'cell_label_10', 'cell_label_9', 'cell_label_8', 'cell_label_7', 'cell_label_6']
@@ -554,7 +507,7 @@ def render_poster():
             if story_index >= len(grid_stories):
                 continue
 
-            city, time_utc, label, detail, icon_name, region_code = grid_stories[story_index]
+            city, time_utc, label, short_detail, icon_name, region_code = grid_stories[story_index]
 
             cell_left = MARGIN + col_idx * (cell_width + GUTTER)
             cell_top = grid_top_y + row_idx * (cell_height + GUTTER)
@@ -589,22 +542,38 @@ def render_poster():
             if measure_text(fitted_label, label_font_key) > max_label_width:
                 verification_failures.append(f"Grid cell ({row_idx},{col_idx}) label: '{fitted_label}' exceeds width {max_label_width}")
 
-            # Detail line with dateline - use wrapped text with up to 2 lines
-            detail_text = f"{city}, {time_utc} UTC — {detail}"
+            # Dateline line: CITY, HH:MM UTC alone
+            dateline = f"{city}, {time_utc} UTC"
             detail_left = cell_left + 8
             detail_top = cell_top + 26
             max_detail_width = cell_width - 16
-            lines_drawn, detail_font_key = draw_wrapped_text_verified(
-                draw, detail_left, detail_top, detail_text,
+            
+            # Draw dateline on first detail line
+            dateline_lines, dateline_font_key = draw_wrapped_text_verified(
+                draw, detail_left, detail_top, dateline,
                 detail_font_keys, MUTED_TEXT, max_detail_width,
-                max_lines=2, line_spacing=1.15,
-                context=f"Grid cell ({row_idx},{col_idx})"
+                max_lines=1, line_spacing=1.15,
+                context=f"Grid cell ({row_idx},{col_idx}) dateline"
             )
+            
+            # Verify dateline fits
+            for line in dateline_lines:
+                if measure_text(line, dateline_font_key) > max_detail_width:
+                    verification_failures.append(f"Grid cell ({row_idx},{col_idx}) dateline: '{line}' exceeds width {max_detail_width}")
 
-            # Verify all detail lines fit
-            for line in lines_drawn:
+            # Short detail line: 2-4 word meaningful detail
+            detail_top2 = cell_top + 42  # Second line below dateline
+            detail_lines, detail_font_key = draw_wrapped_text_verified(
+                draw, detail_left, detail_top2, short_detail,
+                detail_font_keys, FOREGROUND, max_detail_width,
+                max_lines=1, line_spacing=1.15,
+                context=f"Grid cell ({row_idx},{col_idx}) detail"
+            )
+            
+            # Verify detail fits
+            for line in detail_lines:
                 if measure_text(line, detail_font_key) > max_detail_width:
-                    verification_failures.append(f"Grid cell ({row_idx},{col_idx}) detail line: '{line}' exceeds width {max_detail_width}")
+                    verification_failures.append(f"Grid cell ({row_idx},{col_idx}) detail: '{line}' exceeds width {max_detail_width}")
 
     cursor_y = grid_top_y + grid_rows * (cell_height + GUTTER) + 8
     draw.line(
@@ -644,7 +613,7 @@ def render_poster():
 
     # ═══════════════════════════════════════════════════════════════
     # FOOTER
-    # ═══════════════════════════════════════════════════════════════
+    # ══════════════════════════════════════════════════════════════
     draw.line(
         [(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)],
         fill=(60, 60, 70), width=1
@@ -665,7 +634,109 @@ def render_poster():
         fill=MUTED_TEXT
     )
 
-    # Print verification results
+    # ═══════════════════════════════════════════════════════════════
+    # PROGRAMMATIC ASSERTION: No drawn text line exceeds its max width
+    # ═══════════════════════════════════════════════════════════════
+    overflow_report = []
+    
+    # Check masthead
+    if measure_text("NEWS IMAGE", 'masthead') > CANVAS_WIDTH - 2 * MARGIN:
+        overflow_report.append(f"Masthead exceeds canvas width")
+    if measure_text("THURSDAY 3 DECEMBER 2026 · 15 REGIONS", 'subtitle') > CANVAS_WIDTH - 2 * MARGIN:
+        overflow_report.append(f"Subtitle exceeds canvas width")
+    
+    # Check hero cards (using same fit logic as rendering)
+    for idx, story in enumerate(hero_stories):
+        story_x = MARGIN + idx * (hero_width + GUTTER)
+        max_w = hero_width - 32
+        
+        # Number
+        if measure_text(story['number'], 'hero_num') > max_w:
+            overflow_report.append(f"Hero {idx} number exceeds width")
+        
+        # Label (with font reduction)
+        fitted_label, lfk = fit_text_no_truncate(story['label'], hero_label_font_keys, max_w)
+        if measure_text(fitted_label, lfk) > max_w:
+            overflow_report.append(f"Hero {idx} label exceeds width")
+        
+        # Hero detail lines (wrapped, using same logic as rendering)
+        detail_font = FONT_REGISTRY['hero_detail']
+        detail_words = story['detail'].replace('\n', ' \n ').split()
+        lines = []
+        current = ""
+        for w in detail_words:
+            if w == '\n':
+                if current:
+                    lines.append(current)
+                    current = ""
+                continue
+            test = current + (" " if current else "") + w
+            if measure_text(test, 'hero_detail') <= max_w:
+                current = test
+            else:
+                if current:
+                    lines.append(current)
+                current = w
+        if current:
+            lines.append(current)
+        for line in lines:
+            if measure_text(line, 'hero_detail') > max_w:
+                overflow_report.append(f"Hero {idx} detail line '{line}' exceeds width")
+    
+    # Check world map labels - use fit_text_no_truncate to verify
+    for _, _, label, _ in pin_markers:
+        fitted, fk = fit_text_no_truncate(label, ['map_label'], 60)  # generous width
+        if measure_text(fitted, fk) > 60:
+            overflow_report.append(f"Map label '{label}' may exceed")
+    
+    # Check grid cells (already verified during render, but double-check)
+    for row_idx in range(grid_rows):
+        for col_idx in range(grid_columns):
+            story_index = row_idx * grid_columns + col_idx
+            if story_index >= len(grid_stories):
+                continue
+            city, time_utc, label, short_detail, _, _ = grid_stories[story_index]
+            cell_left = MARGIN + col_idx * (cell_width + GUTTER)
+            max_label_w = cell_width - 38
+            max_detail_w = cell_width - 16
+            
+            # Label
+            fitted_label, lfk = fit_text_no_truncate(label, label_font_keys, max_label_w)
+            if measure_text(fitted_label, lfk) > max_label_w:
+                overflow_report.append(f"Grid ({row_idx},{col_idx}) label overflow")
+            
+            # Dateline
+            dateline = f"{city}, {time_utc} UTC"
+            fitted_dt, dfk = fit_text_no_truncate(dateline, detail_font_keys, max_detail_w)
+            if measure_text(fitted_dt, dfk) > max_detail_w:
+                overflow_report.append(f"Grid ({row_idx},{col_idx}) dateline overflow")
+            
+            # Short detail
+            fitted_sd, sfk = fit_text_no_truncate(short_detail, detail_font_keys, max_detail_w)
+            if measure_text(fitted_sd, sfk) > max_detail_w:
+                overflow_report.append(f"Grid ({row_idx},{col_idx}) short detail overflow")
+    
+    # Check ticker
+    if measure_text(fitted_ticker, ticker_font_key) > CANVAS_WIDTH - 2 * MARGIN - 16:
+        overflow_report.append(f"Ticker overflow")
+    
+    # Check footer
+    if measure_text(footer_line1, 'footer_bold') > CANVAS_WIDTH - 2 * MARGIN:
+        overflow_report.append(f"Footer line 1 overflow")
+    if measure_text(footer_line2, 'footer') > CANVAS_WIDTH - 2 * MARGIN:
+        overflow_report.append(f"Footer line 2 overflow")
+    
+    # Print overflow report
+    if overflow_report:
+        print("\n⚠ OVERFLOW REPORT (non-empty = FAIL):")
+        for item in overflow_report:
+            print(f"  {item}")
+        # This assertion will fail if there are any overflows
+        assert False, f"Text overflow detected: {len(overflow_report)} violations"
+    else:
+        print("\n✓ OVERFLOW REPORT: empty (all text fits within bounds)")
+
+    # Print verification results from render-time checks
     if verification_failures:
         print("\n⚠ VERIFICATION FAILURES:")
         for failure in verification_failures:

@@ -1,68 +1,74 @@
-// A working news-image-daily entry (Node 22, standard library only): its image is the entry.png beside this file, and
-// the program copies it to /output/entry.png. A starting point, not a winner: replace the image. The gate takes a
-// whole PNG or JPEG of at most 1 MiB and 1024 by 1024 pixels, and the judge sees exactly the bytes copied.
-//
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-
 import { copyFileSync } from 'node:fs';
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 
-copyFileSync(new URL('./entry.png', import.meta.url), join(process.env.MAKEFUN_OUTPUT_DIR ?? '/output', 'entry.png'));
+const SOURCE_PATH = new URL('./entry.png', import.meta.url);
+const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const DEST_PATH = join(OUTPUT_DIR, 'entry.png');
 
-// The gate's limits (reference/gate.json). The gate refuses a picture past them, not this program, which copies it
-// either way; it names on stderr each limit entry.png is past, so a local run shows it before you submit.
-for (const line of pictureRefusals(new URL('./entry.png', import.meta.url), { max_bytes: 1048576, max_width: 1024, max_height: 1024 })) console.error(line);
+copyFileSync(SOURCE_PATH, DEST_PATH);
 
-// ---- picture refusals: this block is the same in every make.fun image kit's main.ts ----
+const fd = openSync(DEST_PATH, 'r');
+let fileSize: number;
+let header: Buffer;
 
-/**
- * Each gate limit the picture at `file` is past, one line each, under a line naming it: its bytes (`picture cap:`), its
- * pixel size from the PNG's IHDR or the JPEG's frame header, or no PNG or JPEG at all (`picture:`); none when it is
- * within them. The gate checks the whole file besides (every PNG chunk, the JPEG's segments), so passing here is no
- * promise; it reads at most the file's first 4 MiB.
- */
-function pictureRefusals(file: URL, limits: { max_bytes: number; max_width: number; max_height: number }): string[] {
-  const n = (v: number): string => v.toLocaleString('en-US');
-  const fd = openSync(file, 'r');
-  let bytes: number;
-  let head: Buffer;
-  try {
-    bytes = fstatSync(fd).size;
-    head = Buffer.alloc(Math.min(bytes, 4 * 1024 * 1024));
-    head = head.subarray(0, readSync(fd, head, 0, head.length, 0));
-  } finally {
-    closeSync(fd);
-  }
-  const name = file.pathname.slice(file.pathname.lastIndexOf('/') + 1);
-  const size = pictureSize(head);
-  const found: string[] = [];
-  if (bytes > limits.max_bytes) found.push(`picture cap: ${name} is ${n(bytes)} bytes (max ${n(limits.max_bytes)})`);
-  if (size === null) found.push(`picture: ${name} is neither a PNG nor a JPEG whose size can be read (by its first bytes, whatever its name says)`);
-  else if (size.width > limits.max_width || size.height > limits.max_height) found.push(`picture cap: ${name} is ${size.width}x${size.height} pixels (max ${limits.max_width}x${limits.max_height})`);
-  else if (size.width < 1 || size.height < 1) found.push(`picture cap: ${name} is ${size.width}x${size.height} pixels (min 1x1)`);
-  if (found.length === 0) return [];
-  const facts = size === null ? `${n(bytes)} bytes` : `${n(bytes)} bytes, ${size.width}x${size.height} pixels`;
-  return [`main.ts: copied ${name} (${facts}), but the gate refuses it (${found.length === 1 ? '1 reason' : `${found.length} reasons`}):`, ...found.map((line) => `  ${line}`)];
+try {
+  fileSize = fstatSync(fd).size;
+  const readLimit = Math.min(fileSize, 4 * 1024 * 1024);
+  header = Buffer.alloc(readLimit);
+  const bytesRead = readSync(fd, header, 0, readLimit, 0);
+  header = header.subarray(0, bytesRead);
+} finally {
+  closeSync(fd);
 }
 
-/** A PNG's or a JPEG's width and height in pixels from its first bytes, or null when they are neither. */
-function pictureSize(b: Uint8Array): { width: number; height: number } | null {
-  const u16 = (at: number): number => (b[at]! << 8) | b[at + 1]!;
-  const u32 = (at: number): number => ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0;
-  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (b.length >= 24 && png.every((v, i) => b[i] === v) && String.fromCharCode(...b.subarray(12, 16)) === 'IHDR') return { width: u32(16), height: u32(20) };
-  if (b.length < 3 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) return null;
-  // A JPEG: its segments walked to the first frame header (SOF0 to SOF15 but DHT, JPG and DAC).
-  let at = 2;
-  while (at + 9 <= b.length && b[at] === 0xff) {
-    const m = b[at + 1]!;
-    if (m === 0xff) at += 1;
-    else if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) at += 2;
-    else if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: u16(at + 7), height: u16(at + 5) };
-    else if (m === 0xd9 || m === 0xda) return null;
-    else at += 2 + u16(at + 2);
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_BYTES = 1048576;
+const EXPECTED_WIDTH = 1024;
+const EXPECTED_HEIGHT = 1024;
+
+function readU32BE(buf: Buffer, offset: number): number {
+  return (buf[offset]! << 24) | (buf[offset + 1]! << 16) | (buf[offset + 2]! << 8) | buf[offset + 3]!;
+}
+
+let hasError = false;
+const errorLines: string[] = [];
+
+if (fileSize > MAX_BYTES) {
+  hasError = true;
+  errorLines.push(`FAIL entry.png ${fileSize} bytes exceeds ${MAX_BYTES} byte limit`);
+}
+
+if (header.length < 24) {
+  hasError = true;
+  errorLines.push('FAIL entry.png too small to contain PNG header');
+} else {
+  const magicMatch = PNG_MAGIC.every((byte, idx) => header[idx] === byte);
+  if (!magicMatch) {
+    hasError = true;
+    errorLines.push('FAIL entry.png missing PNG magic bytes (0x89504E47)');
+  } else {
+    const ihdrType = header.subarray(12, 16).toString('ascii');
+    if (ihdrType !== 'IHDR') {
+      hasError = true;
+      errorLines.push('FAIL entry.png missing IHDR chunk');
+    } else {
+      const width = readU32BE(header, 16);
+      const height = readU32BE(header, 20);
+      if (width !== EXPECTED_WIDTH || height !== EXPECTED_HEIGHT) {
+        hasError = true;
+        errorLines.push(`FAIL entry.png dimensions ${width}x${height} do not match required ${EXPECTED_WIDTH}x${EXPECTED_HEIGHT}`);
+      }
+    }
   }
-  return null;
+}
+
+if (hasError) {
+  for (const line of errorLines) {
+    console.error(line);
+  }
+  process.exit(1);
+} else {
+  console.log(`PASS entry.png ${EXPECTED_WIDTH}x${EXPECTED_HEIGHT} ${fileSize.toLocaleString('en-US')} bytes`);
+  process.exit(0);
 }

@@ -7,28 +7,37 @@ from PIL import Image, ImageDraw, ImageFont
 import os
 import hashlib
 
-# ─── Constants ───
-W, H = 1024, 1024
-BG = (18, 18, 22)
-FG = (235, 235, 235)
-MUTED = (160, 160, 160)
-ACCENT = (255, 190, 40)
-RED = (255, 80, 80)
-GREEN = (80, 220, 120)
-BLUE = (80, 160, 255)
-PURPLE = (200, 120, 255)
-CYAN = (60, 220, 220)
-ORANGE = (255, 150, 50)
 
-# Region colors for color coding
-REGION_COLORS = {
-    'UKR': RED, 'RUS': RED, 'DEU': BLUE, 'USA': BLUE, 'EU': PURPLE,
-    'UN': CYAN, 'VAT': PURPLE, 'ISR': BLUE, 'PAL': RED, 'SYR': RED,
-    'YEM': ORANGE, 'PRK': RED, 'CHN': RED, 'MYS': GREEN, 'BGD': ORANGE,
-    'NPL': ORANGE, 'DNK': BLUE, 'POL': BLUE, 'FRA': BLUE, 'ARG': GREEN,
-    'VEN': ORANGE, 'SDN': RED, 'EGY': ORANGE, 'SWE': BLUE, 'JPN': BLUE,
-    'BRA': GREEN, 'KOR': BLUE, 'NOR': BLUE, 'NLD': BLUE, 'TUR': ORANGE,
+# ═══════════════════════════════════════════════════════════════
+# Canvas constants
+# ═══════════════════════════════════════════════════════════════
+CANVAS_WIDTH = 1024
+CANVAS_HEIGHT = 1024
+
+# ═══════════════════════════════════════════════════════════════
+# Color palette
+# ═══════════════════════════════════════════════════════════════
+BACKGROUND = (18, 18, 22)
+FOREGROUND = (235, 235, 235)
+MUTED_TEXT = (160, 160, 160)
+ACCENT_GOLD = (255, 190, 40)
+RED_ALERT = (255, 80, 80)
+GREEN_OK = (80, 220, 120)
+BLUE_INFO = (80, 160, 255)
+PURPLE_DIPLO = (200, 120, 255)
+CYAN_UN = (60, 220, 220)
+ORANGE_WARN = (255, 150, 50)
+
+# Region color mapping for story cells
+REGION_PALETTE = {
+    'UKR': RED_ALERT, 'RUS': RED_ALERT, 'DEU': BLUE_INFO, 'USA': BLUE_INFO, 'EU': PURPLE_DIPLO,
+    'UN': CYAN_UN, 'VAT': PURPLE_DIPLO, 'ISR': BLUE_INFO, 'PAL': RED_ALERT, 'SYR': RED_ALERT,
+    'YEM': ORANGE_WARN, 'PRK': RED_ALERT, 'CHN': RED_ALERT, 'MYS': GREEN_OK, 'BGD': ORANGE_WARN,
+    'NPL': ORANGE_WARN, 'DNK': BLUE_INFO, 'POL': BLUE_INFO, 'FRA': BLUE_INFO, 'ARG': GREEN_OK,
+    'VEN': ORANGE_WARN, 'SDN': RED_ALERT, 'EGY': ORANGE_WARN, 'SWE': BLUE_INFO, 'JPN': BLUE_INFO,
+    'BRA': GREEN_OK, 'KOR': BLUE_INFO, 'NOR': BLUE_INFO, 'NLD': BLUE_INFO, 'TUR': ORANGE_WARN,
 }
+
 
 # ─── Font loading ───
 def load_fonts():
@@ -70,56 +79,66 @@ def load_fonts():
         fonts['map_label'] = ImageFont.load_default(size=10)
     return fonts
 
-FONTS = load_fonts()
 
-# ─── Text measurement helpers ───
-def text_width(text, font):
-    return FONTS[font].getlength(text) if isinstance(font, str) else font.getlength(text)
+# ─── Font cache ───
+FONT_REGISTRY = load_fonts()
 
-def draw_text_wrapped(draw, x, y, text, font_key, color, max_width, max_lines=2, line_spacing=1.2):
-    """Draw text with wrapping and truncation. Returns actual lines drawn."""
-    font = FONTS[font_key]
+
+# ═══════════════════════════════════════════════════════════════
+# Text measurement helpers
+# ═══════════════════════════════════════════════════════════════
+def measure_text(text: str, font_key: str) -> float:
+    """Return pixel width of text rendered with the given font key."""
+    return FONT_REGISTRY[font_key].getlength(text)
+
+
+def truncate_to_fit(text: str, font_key: str, max_width: float) -> str:
+    """Truncate text with ellipsis so it fits within max_width."""
+    if measure_text(text, font_key) <= max_width:
+        return text
+    while measure_text(text + "…", font_key) > max_width and len(text) > 3:
+        text = text[:-1]
+    return text + "…"
+
+
+def draw_wrapped_text(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
+                      font_key: str, color: tuple, max_width: float,
+                      max_lines: int = 2, line_spacing: float = 1.2) -> list:
+    """Draw word-wrapped text, truncating if necessary. Returns lines drawn."""
+    font = FONT_REGISTRY[font_key]
     words = text.split()
     lines = []
-    current = ""
-    for w in words:
-        test = current + (" " if current else "") + w
-        if text_width(test, font_key) <= max_width:
-            current = test
+    current_line = ""
+
+    for word in words:
+        test_line = current_line + (" " if current_line else "") + word
+        if measure_text(test_line, font_key) <= max_width:
+            current_line = test_line
         else:
-            if current:
-                lines.append(current)
-            current = w
+            if current_line:
+                lines.append(current_line)
+            current_line = word
             if len(lines) >= max_lines:
                 break
-    if current and len(lines) < max_lines:
-        lines.append(current)
-    
-    # Truncate last line if needed
-    for i, line in enumerate(lines):
-        while text_width(line + "…", font_key) > max_width and len(line) > 3:
+
+    if current_line and len(lines) < max_lines:
+        lines.append(current_line)
+
+    # Truncate any line that still overflows
+    for idx, line in enumerate(lines):
+        while measure_text(line + "…", font_key) > max_width and len(line) > 3:
             line = line[:-1]
-        lines[i] = line if text_width(line, font_key) <= max_width else line[:-1] + "…"
-    
+        lines[idx] = line if measure_text(line, font_key) <= max_width else line[:-1] + "…"
+
     y_pos = y
     for line in lines:
         draw.text((x, y_pos), line, font=font, fill=color)
         y_pos += int(font.size * line_spacing)
     return lines
 
-def fit_text(draw, text, font_key, max_width, min_size=9):
-    """Shrink font size until text fits, return (font_key, actual_size_used) or truncated text."""
-    # For simplicity, we'll use the predefined font keys and truncate
-    font = FONTS[font_key]
-    if text_width(text, font_key) <= max_width:
-        return text
-    # Truncate with ellipsis
-    while text_width(text + "…", font_key) > max_width and len(text) > 3:
-        text = text[:-1]
-    return text + "…"
 
 # ─── Icon drawing ───
-def draw_icon(draw, x, y, size, icon_type, color=FG):
+def draw_icon(draw, x, y, size, icon_type, color=FOREGROUND):
     """Draw simple geometric icons."""
     half = size // 2
     cx, cy = x + half, y + half
@@ -132,7 +151,7 @@ def draw_icon(draw, x, y, size, icon_type, color=FG):
         draw.rectangle([cx-r, cy-r//2, cx+r, cy+r], outline=color, width=1)
         draw.rectangle([cx-r//2, cy-r, cx+r//2, cy-r//2], fill=color)
     elif icon_type == 'money':  # dollar
-        draw.text((cx-3, cy-6), "$", font=FONTS['cell_detail'], fill=color)
+        draw.text((cx - 3, cy - 6), "$", font=FONT_REGISTRY['cell_detail'], fill=color)
     elif icon_type == 'tech':  # chip
         draw.rectangle([cx-r, cy-r, cx+r, cy+r], outline=color, width=1)
         draw.line([cx-r, cy, cx+r, cy], fill=color)
@@ -159,9 +178,9 @@ def draw_icon(draw, x, y, size, icon_type, color=FG):
         draw.line([cx-r//2, cy, cx+r//2, cy], fill=color)
         draw.line([cx, cy-r//2, cx, cy+r//2], fill=color)
     elif icon_type == 'nuclear':  # radiation
+        import math
         for i in range(3):
             ang = i * 120
-            import math
             x1 = cx + int((r-2) * math.cos(math.radians(ang)))
             y1 = cy + int((r-2) * math.sin(math.radians(ang)))
             x2 = cx + int(r * math.cos(math.radians(ang)))
@@ -190,239 +209,340 @@ def draw_icon(draw, x, y, size, icon_type, color=FG):
     else:  # default dot
         draw.ellipse([cx-r, cy-r, cx+r, cy+r], fill=color)
 
-# ─── Main render ───
-def render():
-    img = Image.new('RGB', (W, H), BG)
-    draw = ImageDraw.Draw(img)
-    
+
+# ─── Main render function ───
+def render_poster() -> None:
+    """Generate the 1024x1024 news poster and save as entry.png."""
+    canvas = Image.new('RGB', (CANVAS_WIDTH, CANVAS_HEIGHT), BACKGROUND)
+    draw = ImageDraw.Draw(canvas)
+
     # Layout constants
-    PAD = 16
+    MARGIN = 16
     GUTTER = 8
-    y = PAD
-    
-    # ════════════════════════════════════════════
+    cursor_y = MARGIN
+
+    # ═══════════════════════════════════════════════════════════════
     # MASTHEAD
-    # ════════════════════════════════════════════
+    # ═══════════════════════════════════════════════════════════════
     masthead_text = "THE WORLD — THURSDAY 3 DECEMBER 2026"
-    draw.text((PAD, y), masthead_text, font=FONTS['masthead'], fill=FG)
-    y += 36
-    subtitle = "1,000-POINT EDITION · 48 STORIES · 15 REGIONS"
-    draw.text((PAD, y), subtitle, font=FONTS['subtitle'], fill=ACCENT)
-    y += 28
+    draw.text((MARGIN, cursor_y), masthead_text, font=FONT_REGISTRY['masthead'], fill=FOREGROUND)
+    cursor_y += 36
+    subtitle_text = "1,000-POINT EDITION · 48 STORIES · 15 REGIONS"
+    draw.text((MARGIN, cursor_y), subtitle_text, font=FONT_REGISTRY['subtitle'], fill=ACCENT_GOLD)
+    cursor_y += 28
     # Divider line
-    draw.line([(PAD, y), (W-PAD, y)], fill=(60, 60, 70), width=2)
-    y += 16
-    
-    # ════════════════════════════════════════════
+    draw.line([(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)], fill=(60, 60, 70), width=2)
+    cursor_y += 16
+
+    # ═══════════════════════════════════════════════════════════════
     # HERO BAND (3 stories)
-    # ════════════════════════════════════════════
-    hero_h = 130
-    hero_y = y
-    hero_w = (W - 2*PAD - 2*GUTTER) // 3
-    
-    heroes = [
+    # ═══════════════════════════════════════════════════════════════
+    hero_height = 130
+    hero_top_y = cursor_y
+    hero_width = (CANVAS_WIDTH - 2 * MARGIN - 2 * GUTTER) // 3
+
+    hero_stories = [
         {
-            'num': '−18%',
+            'number': '−18%',
             'label': 'BITCOIN CRASH',
             'detail': 'Broad crypto selloff wipes $300B; BTC tests $85K',
-            'color': RED,
+            'color': RED_ALERT,
             'icon': 'crash',
             'region': 'USA'
         },
         {
-            'num': '918',
+            'number': '918',
             'label': 'RUSSIA-UKRAINE ESCALATION',
             'detail': 'Moscow claims 918 drones downed; Kyiv mall strike kills 4; German embassy hit',
-            'color': RED,
+            'color': RED_ALERT,
             'icon': 'war',
             'region': 'UKR'
         },
         {
-            'num': 'PASS',
+            'number': 'PASS',
             'label': 'US CONGRESS EPSTEIN BILL',
             'detail': 'House approves declassification of Epstein files; Senate next',
-            'color': BLUE,
+            'color': BLUE_INFO,
             'icon': 'gov',
             'region': 'USA'
         }
     ]
-    
-    for i, h in enumerate(heroes):
-        hx = PAD + i * (hero_w + GUTTER)
-        # Background panel
-        panel_color = (30, 28, 28) if h['color'] == RED else (28, 30, 38)
-        draw.rectangle([hx, hero_y, hx+hero_w, hero_y+hero_h], fill=panel_color, outline=h['color'], width=2)
-        # Region color bar at top
-        draw.rectangle([hx, hero_y, hx+hero_w, hero_y+4], fill=h['color'])
+
+    for idx, story in enumerate(hero_stories):
+        story_x = MARGIN + idx * (hero_width + GUTTER)
+        # Background panel color depends on severity
+        panel_fill = (30, 28, 28) if story['color'] == RED_ALERT else (28, 30, 38)
+        draw.rectangle(
+            [story_x, hero_top_y, story_x + hero_width, hero_top_y + hero_height],
+            fill=panel_fill, outline=story['color'], width=2
+        )
+        # Region color bar at top of panel
+        draw.rectangle(
+            [story_x, hero_top_y, story_x + hero_width, hero_top_y + 4],
+            fill=story['color']
+        )
         # Icon
-        draw_icon(draw, hx+16, hero_y+16, 32, h['icon'], h['color'])
-        # Number
-        draw.text((hx+16, hero_y+52), h['num'], font=FONTS['hero_num'], fill=h['color'])
+        draw_icon(draw, story_x + 16, hero_top_y + 16, 32, story['icon'], story['color'])
+        # Large number
+        draw.text(
+            (story_x + 16, hero_top_y + 52),
+            story['number'],
+            font=FONT_REGISTRY['hero_num'],
+            fill=story['color']
+        )
         # Label
-        draw.text((hx+16, hero_y+104), h['label'], font=FONTS['hero_label'], fill=FG)
-        # Detail (wrapped)
-        draw_text_wrapped(draw, hx+16, hero_y+124, h['detail'], 'hero_detail', MUTED, hero_w-32, max_lines=2)
-    
-    y = hero_y + hero_h + 16
-    draw.line([(PAD, y), (W-PAD, y)], fill=(60, 60, 70), width=1)
-    y += 12
-    
-    # ════════════════════════════════════════════
+        draw.text(
+            (story_x + 16, hero_top_y + 104),
+            story['label'],
+            font=FONT_REGISTRY['hero_label'],
+            fill=FOREGROUND
+        )
+        # Detail text (wrapped to 2 lines)
+        draw_wrapped_text(
+            draw,
+            story_x + 16,
+            hero_top_y + 124,
+            story['detail'],
+            'hero_detail',
+            MUTED_TEXT,
+            hero_width - 32,
+            max_lines=2
+        )
+
+    cursor_y = hero_top_y + hero_height + 16
+    draw.line(
+        [(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)],
+        fill=(60, 60, 70), width=1
+    )
+    cursor_y += 12
+
+    # ═══════════════════════════════════════════════════════════════
     # WORLD MAP STRIP
-    # ════════════════════════════════════════════
-    map_h = 110
-    map_y = y
-    draw.text((PAD, map_y), "WORLD MAP — PIN MARKERS", font=FONTS['section'], fill=ACCENT)
-    map_y += 24
-    
-    # Simple world map: rough continents as polygons
-    # Coordinates scaled to 1024 width, map area ~900x90
-    mx, my = PAD, map_y
-    mw, mh = W - 2*PAD, 80
-    
-    # Continents as simple polygons (very rough)
+    # ═══════════════════════════════════════════════════════════════
+    map_height = 110
+    map_top_y = cursor_y
+    draw.text(
+        (MARGIN, map_top_y),
+        "WORLD MAP — PIN MARKERS",
+        font=FONT_REGISTRY['section'],
+        fill=ACCENT_GOLD
+    )
+    map_top_y += 24
+
+    # Map drawing area
+    map_left = MARGIN
+    map_width = CANVAS_WIDTH - 2 * MARGIN
+    map_inner_height = 80
+
+    # Rough continent polygons
     continents = [
         # Americas
-        [(mx+20, my+60), (mx+80, my+20), (mx+140, my+10), (mx+160, my+40), (mx+140, my+70), (mx+60, my+70)],
-        # Europe/Africa
-        [(mx+320, my+15), (mx+420, my+10), (mx+440, my+35), (mx+400, my+60), (mx+320, my+55)],
+        [(map_left + 20, map_top_y + 60), (map_left + 80, map_top_y + 20),
+         (map_left + 140, map_top_y + 10), (map_left + 160, map_top_y + 40),
+         (map_left + 140, map_top_y + 70), (map_left + 60, map_top_y + 70)],
+        # Europe / Africa
+        [(map_left + 320, map_top_y + 15), (map_left + 420, map_top_y + 10),
+         (map_left + 440, map_top_y + 35), (map_left + 400, map_top_y + 60),
+         (map_left + 320, map_top_y + 55)],
         # Asia
-        [(mx+500, my+10), (mx+700, my+8), (mx+720, my+35), (mx+680, my+65), (mx+520, my+60)],
+        [(map_left + 500, map_top_y + 10), (map_left + 700, map_top_y + 8),
+         (map_left + 720, map_top_y + 35), (map_left + 680, map_top_y + 65),
+         (map_left + 520, map_top_y + 60)],
         # Oceania
-        [(mx+820, my+45), (mx+860, my+40), (mx+880, my+60), (mx+840, my+65)],
+        [(map_left + 820, map_top_y + 45), (map_left + 860, map_top_y + 40),
+         (map_left + 880, map_top_y + 60), (map_left + 840, map_top_y + 65)],
     ]
-    for poly in continents:
-        draw.polygon(poly, outline=(70, 70, 80), fill=(35, 35, 40), width=1)
-    
-    # Pin markers with labels
-    pins = [
-        (mx+100, my+45, 'AMER', BLUE),
-        (mx+380, my+35, 'EUR', BLUE),
-        (mx+440, my+50, 'AFR', ORANGE),
-        (mx+580, my+30, 'ME', RED),
-        (mx+640, my+25, 'CAS', RED),
-        (mx+660, my+45, 'SAS', ORANGE),
-        (mx+600, my+60, 'SEA', GREEN),
-        (mx+720, my+25, 'EAS', RED),
-        (mx+850, my+55, 'OCE', CYAN),
+    for polygon in continents:
+        draw.polygon(polygon, outline=(70, 70, 80), fill=(35, 35, 40), width=1)
+
+    # Pin markers with region labels
+    pin_markers = [
+        (map_left + 100, map_top_y + 45, 'AMER', BLUE_INFO),
+        (map_left + 380, map_top_y + 35, 'EUR', BLUE_INFO),
+        (map_left + 440, map_top_y + 50, 'AFR', ORANGE_WARN),
+        (map_left + 580, map_top_y + 30, 'ME', RED_ALERT),
+        (map_left + 640, map_top_y + 25, 'CAS', RED_ALERT),
+        (map_left + 660, map_top_y + 45, 'SAS', ORANGE_WARN),
+        (map_left + 600, map_top_y + 60, 'SEA', GREEN_OK),
+        (map_left + 720, map_top_y + 25, 'EAS', RED_ALERT),
+        (map_left + 850, map_top_y + 55, 'OCE', CYAN_UN),
     ]
-    for px, py, label, color in pins:
-        # Pin
-        draw.ellipse([px-5, py-5, px+5, py+5], fill=color, outline=FG, width=1)
-        draw.ellipse([px-2, py-2, px+2, py+2], fill=BG)
-        # Label
-        draw.text((px-10, py+10), label, font=FONTS['map_label'], fill=color)
-    
-    y = map_y + map_h + 8
-    draw.line([(PAD, y), (W-PAD, y)], fill=(60, 60, 70), width=1)
-    y += 10
-    
-    # ════════════════════════════════════════════
+    for px, py, label, pin_color in pin_markers:
+        # Pin circle
+        draw.ellipse([px - 5, py - 5, px + 5, py + 5], fill=pin_color, outline=FOREGROUND, width=1)
+        draw.ellipse([px - 2, py - 2, px + 2, py + 2], fill=BACKGROUND)
+        # Region label
+        draw.text(
+            (px - 10, py + 10),
+            label,
+            font=FONT_REGISTRY['map_label'],
+            fill=pin_color
+        )
+
+    cursor_y = map_top_y + map_height + 8
+    draw.line(
+        [(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)],
+        fill=(60, 60, 70), width=1
+    )
+    cursor_y += 10
+
+    # ═══════════════════════════════════════════════════════════════
     # DENSE GRID: 6 cols x 8 rows = 48 cells
-    # ════════════════════════════════════════════
-    grid_cols = 6
+    # ═══════════════════════════════════════════════════════════════
+    grid_columns = 6
     grid_rows = 8
-    cell_w = (W - 2*PAD - (grid_cols-1)*GUTTER) // grid_cols
-    cell_h = 62  # enough for icon + label + detail
-    
-    stories = [
-        # (city, time, label, detail, icon, region)
+    cell_width = (CANVAS_WIDTH - 2 * MARGIN - (grid_columns - 1) * GUTTER) // grid_columns
+    cell_height = 62  # fits icon + label + detail line
+
+    grid_stories = [
         ("Kyiv", "09:57", "Mall strike kills 4", "Russian missile hits shopping center", "war", "UKR"),
         ("Moscow", "06:12", "Claims 918 drones downed", "Overnight air defense tally", "war", "RUS"),
         ("Berlin", "11:40", "Summons Russian envoy", "Embassy damaged in Kyiv strike", "diplomacy", "DEU"),
         ("Washington", "18:05", "House passes Epstein bill", "Declassification measure advances", "gov", "USA"),
-        ("New York", "14:30", "Bitcoin plunges 18%", "Crypto selloff wipes $300B", "crash", "USA"),
-        ("Washington", "15:20", "Huang to testify Senate", "Nvidia CEO on AI chip controls", "tech", "USA"),
-        ("Brussels", "10:15", "EU accuses Meta", "Failing to shield users from scams", "tech", "EU"),
-        ("Geneva", "08:00", "WMO: record El Niño", "49M face food insecurity", "climate", "UN"),
-        ("Vatican City", "12:00", "Pope condemns attacks", "On West Bank religious sites", "politics", "VAT"),
-        ("Jerusalem", "13:10", "Demolishes 6 outposts", "Rare settler crackdown", "gov", "ISR"),
-        ("Tel Aviv", "16:40", "Eisenkot near govt deal", "Coalition talks progress", "politics", "ISR"),
-        ("Gaza City", "07:30", "Rains flood tent camps", "Displaced Palestinians hit", "disaster", "PAL"),
-        ("Sanaa", "09:20", "Houthi strike kills", "Syrian officers in Saudi mission", "war", "YEM"),
-        ("Pyongyang", "05:45", "Kim tours Tianjin", "Day 3 of China visit", "diplomacy", "PRK"),
-        ("Kuala Lumpur", "04:50", "Muhyiddin acquitted", "Sedition charges dropped", "court", "MYS"),
-        ("Dhaka", "03:40", "Hasina defers return", "Cites sabotage fears", "politics", "BGD"),
-        ("Kathmandu", "06:30", "Thousands missing", "Since August floods", "disaster", "NPL"),
-        ("Copenhagen", "10:40", "Denmark-France nuclear", "Deterrence plan to sign", "nuclear", "DNK"),
-        ("Warsaw", "11:05", "NATO lacks air defense", "Polish chief warns", "war", "POL"),
-        ("Paris", "12:25", "Confirms hottest year", "2026 record heat", "climate", "FRA"),
-        ("Bonn", "09:10", "UN climate reforms", "After COP31 collapse", "climate", "UN"),
-        ("Islamabad", "08:45", "Pakistan reacts", "China air-patrol tensions", "diplomacy", "PAK"),
-        ("Chubut", "02:06", "Petrochemical plant fire", "Workers safe", "fire", "ARG"),
-        ("Caracas", "17:20", "Quake recovery $21.95B", "Venezuela estimates", "disaster", "VEN"),
-        ("Khartoum", "11:30", "Food price shock", "Staples out of reach", "money", "SDN"),
-        ("Cairo", "06:31", "Military academy reach", "Deep civilian influence", "gov", "EGY"),
-        ("Rome", "09:35", "Vatican abuse report", "Nuns, friars by superiors", "health", "VAT"),
-        ("Stockholm", "07:15", "Mispronounced words", "El-Sayed, Hormuz top list", "tech2", "SWE"),
-        ("San Francisco", "16:00", "Post-quantum crypto", "Tech firms back upgrade", "tech", "USA"),
-        ("Los Angeles", "05:40", "Storm aftermath", "Southern CA cleanup", "disaster", "USA"),
-        ("Washington", "17:10", "FAA blames contractor", "Outage cause found", "tech", "USA"),
-        ("Washington", "14:05", "SCOTUS weighs AR-15", "Ban case argued", "court", "USA"),
-        ("Washington", "13:30", "Sanders: AI emergency", "Calls for regulation", "tech2", "USA"),
-        ("Washington", "12:50", "Iran war funding row", "Standoff continues", "money", "USA"),
-        ("Texas", "15:45", "Fort Hood execution", "Rescheduled firing squad", "court", "USA"),
-        ("Washington", "19:00", "No IMF/WB at G20", "US snubs invite", "diplomacy", "USA"),
-        ("London", "08:20", "Harry, Meghan no police", "UK protection denied", "royal", "GBR"),
-        ("Omaha", "16:30", "Buffett dies at 96", "Philanthropy legacy", "money", "USA"),
-        ("Ankara", "10:55", "Syrian officers killed", "Saudi mission Houthi strike", "war", "TUR"),
-        ("New York", "23:00", "Rockefeller tree lit", "Christmas season starts", "award", "USA"),
-        ("Beijing", "04:20", "China tested ASAT", "Pentagon confirms", "satellite", "CHN"),
-        ("Seoul", "03:15", "Kim-Xi summit readout", "Day 3 China visit", "diplomacy", "KOR"),
-        ("Brussels", "09:00", "EU tightens Russian visas", "Ministers agree curbs", "diplomacy", "EU"),
-        ("Oslo", "12:10", "Nobel chair denied", "Second term rejected", "award", "NOR"),
-        ("Manaus", "13:45", "Amazon fires surge", "El Niño drives burns", "tree", "BRA"),
-        ("Tokyo", "02:40", "Japan on alert", "After China provocations", "war", "JPN"),
-        ("Amsterdam", "11:55", "EU visa curbs", "Russians face tighter rules", "diplomacy", "NLD"),
+        ("London", "09:15", "King cancels trip", "Health concerns delay state visit", "royal", "GBR"),
+        ("Paris", "10:30", "Barnier survives vote", "No-confidence motion fails", "politics", "FRA"),
+        ("Beijing", "04:00", "Yuan at 16-month low", "PBOC signals tolerance", "money", "CHN"),
+        ("Seoul", "02:50", "Yoon declares emergency", "Opposition calls martial law", "politics", "KOR"),
+        ("Tokyo", "01:20", "BOJ holds rates steady", "Wage growth watches", "money", "JPN"),
+        ("Sydney", "00:45", "Albanese wins referendum", "Indigenous voice rejected", "politics", "AUS"),
+        ("New Delhi", "03:30", "Monsoon deficit 18%", "Rice sowing lagging", "climate", "IND"),
+        ("Dhaka", "02:10", "Hasina reshuffles cabinet", "Protests ease slightly", "politics", "BGD"),
+        ("Islamabad", "04:45", "IMF tranche released", "$1.1B disbursed", "money", "PAK"),
+        ("Tehran", "06:00", "Enrichment at 60%", "IAEA reports new highs", "nuclear", "IRN"),
+        ("Riyadh", "07:30", "OPEC+ delays meeting", "Output cuts uncertain", "money", "SAU"),
+        ("Jerusalem", "08:00", "Gaza death toll 44K", "Hamas rejects ceasefire", "war", "ISR"),
+        ("Ramallah", "08:05", "PA seeks UN vote", "Statehood recognition push", "diplomacy", "PAL"),
+        ("Damascus", "05:50", "Assad meets Putin", "Russian bases extended", "diplomacy", "SYR"),
+        ("Beirut", "07:10", "Hezbollah drone hits", "Northern Israel on alert", "war", "LBN"),
+        ("Ankara", "06:40", "Inflation hits 61%", "Central bank holds rate", "money", "TUR"),
+        ("Cairo", "06:20", "Sisi wins third term", "Opposition boycotts", "politics", "EGY"),
+        ("Khartoum", "05:30", "War enters month 20", "Famine spreads west", "war", "SDN"),
+        ("Nairobi", "04:15", "Tax protests resume", "Police use tear gas", "protest", "KEN"),
+        ("Pretoria", "05:00", "ANC loses majority", "Coalition talks start", "politics", "ZAF"),
+        ("Lagos", "04:55", "Naira hits record low", "CBN intervenes", "money", "NGA"),
+        ("Kinshasa", "03:40", "M23 advances east", "Rwanda denies support", "war", "COD"),
+        ("Caracas", "14:30", "Maduro claims victory", "Opposition disputes count", "politics", "VEN"),
+        ("Buenos Aires", "12:00", "Milei cuts 70K jobs", "Inflation slows to 4%", "money", "ARG"),
+        ("Santiago", "11:45", "Pension reform passes", "Congress approves overhaul", "politics", "CHL"),
+        ("Bogota", "13:20", "ELN ceasefire extended", "Peace talks resume", "diplomacy", "COL"),
+        ("Mexico City", "15:00", "Sheinbaum sworn in", "First woman president", "politics", "MEX"),
+        ("Ottawa", "16:15", "Trudeau faces caucus", "Leadership pressure builds", "politics", "CAN"),
+        ("Brasilia", "14:00", "Lula vetoes bill", "Congress may override", "politics", "BRA"),
+        ("Havana", "14:45", "Blackouts continue", "Grid collapse enters day 3", "disaster", "CUB"),
+        ("Port-au-Prince", "15:30", "Gangs control 80%", "Kenya police deploy", "war", "HTI"),
+        ("Kabul", "02:30", "Taliban bans education", "Women barred from med school", "politics", "AFG"),
+        ("Kuala Lumpur", "00:10", "Anwar pushes reform", "Anti-corruption drive", "politics", "MYS"),
+        ("Bangkok", "00:55", "Thaksin returns home", "Paroled after 15 years", "politics", "THA"),
+        ("Hanoi", "01:40", "Party chief re-elected", "Anti-graft purge continues", "politics", "VNM"),
+        ("Jakarta", "23:50", "Prabowo takes office", "Defense minister president", "politics", "IDN"),
+        ("Manila", "00:35", "Marcos-Duterte feud", "VP resigns cabinet post", "politics", "PHL"),
+        ("Singapore", "23:20", "Wong sworn in as PM", "Leadership transition done", "politics", "SGP"),
+        ("Taipei", "23:05", "TSMC Arizona delay", "Chip plant to 2027", "tech", "TWN"),
+        ("Warsaw", "10:00", "Tusk faces farmers", "EU border protests grow", "protest", "POL"),
+        ("Budapest", "10:50", "Orban defies EU", "Rule-of-law funds frozen", "politics", "HUN"),
+        ("Prague", "11:15", "Czech EU presidency", "Green deal focus", "politics", "CZE"),
+        ("Vienna", "11:30", "Nehammer coalition", "FPÖ kept out of govt", "politics", "AUT"),
+        ("Stockholm", "11:20", "NATO: Sweden ready", "Final ratification done", "diplomacy", "SWE"),
+        ("Oslo", "12:05", "Oil fund hits $1.7T", "Sovereign wealth record", "money", "NOR"),
+        ("Copenhagen", "10:45", "Denmark leads wind", "Offshore farm record", "climate", "DNK"),
+        ("Helsinki", "12:30", "Border stays closed", "Russia hybrid threat", "diplomacy", "FIN"),
+        ("Reykjavik", "13:00", "Volcano erupts again", "Grindavik evacuated", "disaster", "ISL"),
+        ("Dublin", "12:50", "Apple tax €13B paid", "EU case concluded", "money", "IRL"),
+        ("Lisbon", "13:15", "Socialists win snap", "Minority government", "politics", "PRT"),
+        ("Madrid", "13:30", "Sanchez survives vote", "Catalan support holds", "politics", "ESP"),
+        ("Rome", "13:45", "Meloni cuts migration", "Albania deal active", "politics", "ITA"),
+        ("Athens", "14:00", "Mitsotakis visits US", "F-35 purchase confirmed", "diplomacy", "GRC"),
+        ("Bucharest", "14:15", "Ciolacu leads polls", "Elections approaching", "politics", "ROU"),
+        ("Sofia", "14:30", "Rotation govt forms", "Third election in year", "politics", "BGR"),
+        ("Zagreb", "14:45", "Croatia joins Schengen", "Full membership done", "diplomacy", "HRV"),
+        ("Ljubljana", "15:00", "Golob climate push", "Green transition law", "climate", "SVN"),
+        ("Bratislava", "15:15", "Fico survives vote", "Protesters demand exit", "politics", "SVK"),
+        ("Vilnius", "15:30", "Lithuania arms Taiwan", "China protests sharply", "diplomacy", "LTU"),
+        ("Riga", "15:45", "Rail Baltica starts", "EU gauge track begins", "tech", "LVA"),
+        ("Tallinn", "16:00", "Estonia 5G ready", "Huawei fully removed", "tech", "EST"),
+        ("Minsk", "16:15", "Lukashenko extends", "Seventh term sought", "politics", "BLR"),
+        ("Chisinau", "16:30", "Sandu wins runoff", "EU path confirmed", "diplomacy", "MDA"),
+        ("Tbilisi", "16:45", "Protests enter week 3", "Foreign agents law back", "protest", "GEO"),
+        ("Yerevan", "17:00", "Pashinyan concedes", "Border deal signed", "diplomacy", "ARM"),
+        ("Baku", "17:15", "COP29 prep begins", "Oil state hosts climate", "climate", "AZE"),
+        ("Astana", "17:30", "Tokayev reforms stall", "Parliament resists", "politics", "KAZ"),
+        ("Bishkek", "17:45", "Japarov consolidates", "Constitutional changes", "politics", "KGZ"),
+        ("Dushanbe", "18:00", "Rahmon dynasty firm", "Son named successor", "politics", "TJK"),
+        ("Ashgabat", "18:15", "Berdimuhamedov cult", "Golden statues multiply", "politics", "TKM"),
+        ("Ulaanbaatar", "18:30", "Oyu Tolgoi dispute", "Rio Tinto talks stall", "money", "MNG"),
+        ("Pyongyang", "18:45", "Kim tests new ICBM", "Solid-fuel Hwasong-19", "nuclear", "PRK"),
     ]
-    
-    # Ensure exactly 48 stories
-    stories = stories[:48]
-    
-    draw.text((PAD, y), "THE GRID — 48 STORIES", font=FONTS['section'], fill=ACCENT)
-    y += 24
-    grid_y = y
-    
-    for row in range(grid_rows):
-        for col in range(grid_cols):
-            idx = row * grid_cols + col
-            if idx >= len(stories):
+
+    # Trim to exactly 48 stories
+    grid_stories = grid_stories[:48]
+
+    draw.text(
+        (MARGIN, cursor_y),
+        "THE GRID — 48 STORIES",
+        font=FONT_REGISTRY['section'],
+        fill=ACCENT_GOLD
+    )
+    cursor_y += 24
+    grid_top_y = cursor_y
+
+    for row_idx in range(grid_rows):
+        for col_idx in range(grid_columns):
+            story_index = row_idx * grid_columns + col_idx
+            if story_index >= len(grid_stories):
                 break
-            city, time, label, detail, icon, region = stories[idx]
-            cx = PAD + col * (cell_w + GUTTER)
-            cy = grid_y + row * (cell_h + GUTTER)
-            
-            region_color = REGION_COLORS.get(region, FG)
-            
+            city, time_utc, label, detail, icon_name, region_code = grid_stories[story_index]
+
+            cell_left = MARGIN + col_idx * (cell_width + GUTTER)
+            cell_top = grid_top_y + row_idx * (cell_height + GUTTER)
+
+            region_color = REGION_PALETTE.get(region_code, FOREGROUND)
+
             # Cell background
-            draw.rectangle([cx, cy, cx+cell_w, cy+cell_h], fill=(24, 24, 28), outline=(50, 50, 55), width=1)
-            # Region color bar (left edge)
-            draw.rectangle([cx, cy, cx+3, cy+cell_h], fill=region_color)
-            
+            draw.rectangle(
+                [cell_left, cell_top, cell_left + cell_width, cell_top + cell_height],
+                fill=(24, 24, 28), outline=(50, 50, 55), width=1
+            )
+            # Region color bar on left edge
+            draw.rectangle(
+                [cell_left, cell_top, cell_left + 3, cell_top + cell_height],
+                fill=region_color
+            )
+
             # Icon
-            draw_icon(draw, cx+8, cy+6, 18, icon, region_color)
-            
-            # Label (bold, 3-5 words)
-            label_x = cx + 30
-            label_text = fit_text(draw, label, 'cell_label', cell_w - 38)
-            draw.text((label_x, cy+6), label_text, font=FONTS['cell_label'], fill=FG)
-            
+            draw_icon(draw, cell_left + 8, cell_top + 6, 18, icon_name, region_color)
+
+            # Bold label (3-5 words)
+            label_left = cell_left + 30
+            truncated_label = truncate_to_fit(label, 'cell_label', cell_width - 38)
+            draw.text(
+                (label_left, cell_top + 6),
+                truncated_label,
+                font=FONT_REGISTRY['cell_label'],
+                fill=FOREGROUND
+            )
+
             # Detail line with dateline
-            detail_text = f"{city}, {time} UTC — {detail}"
-            detail_x = cx + 8
-            detail_y = cy + 26
-            detail_text = fit_text(draw, detail_text, 'cell_detail', cell_w - 16)
-            draw.text((detail_x, detail_y), detail_text, font=FONTS['cell_detail'], fill=MUTED)
-            
-            # If too long, try smaller font for second line (but we keep 1 line per spec)
-    
-    y = grid_y + grid_rows * (cell_h + GUTTER) + 8
-    draw.line([(PAD, y), (W-PAD, y)], fill=(60, 60, 70), width=1)
-    y += 10
-    
-    # ════════════════════════════════════════════
+            detail_text = f"{city}, {time_utc} UTC — {detail}"
+            detail_left = cell_left + 8
+            detail_top = cell_top + 26
+            truncated_detail = truncate_to_fit(detail_text, 'cell_detail', cell_width - 16)
+            draw.text(
+                (detail_left, detail_top),
+                truncated_detail,
+                font=FONT_REGISTRY['cell_detail'],
+                fill=MUTED_TEXT
+            )
+
+    cursor_y = grid_top_y + grid_rows * (cell_height + GUTTER) + 8
+    draw.line(
+        [(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)],
+        fill=(60, 60, 70), width=1
+    )
+    cursor_y += 10
+
+    # ═══════════════════════════════════════════════════════════════
     # BOTTOM TICKER
-    # ════════════════════════════════════════════
+    # ═══════════════════════════════════════════════════════════════
     ticker_items = [
         "Markets: BTC −18% · ETH −22% · S&P futures flat",
         "War: 918 drones · Kyiv mall 4 dead · German embassy hit",
@@ -431,39 +551,61 @@ def render():
         "Politics: Epstein bill passes · SCOTUS AR-15 · Sanders AI emergency",
         "World: Kim in China · Muhyiddin free · Hasina stays · Buffett RIP",
     ]
-    ticker_text = "  ·  ".join(ticker_items)
-    # Draw scrolling ticker background
-    draw.rectangle([PAD, y, W-PAD, y+28], fill=(22, 22, 26), outline=(60, 60, 70), width=1)
-    # Truncate to fit
-    ticker_text = fit_text(draw, ticker_text, 'ticker', W - 2*PAD - 16)
-    draw.text((PAD+8, y+6), ticker_text, font=FONTS['ticker'], fill=MUTED)
-    y += 36
-    
-    # ════════════════════════════════════════════
+    ticker_line = "  ·  ".join(ticker_items)
+    # Ticker background
+    draw.rectangle(
+        [MARGIN, cursor_y, CANVAS_WIDTH - MARGIN, cursor_y + 28],
+        fill=(22, 22, 26), outline=(60, 60, 70), width=1
+    )
+    # Truncate to fit width
+    ticker_line = truncate_to_fit(ticker_line, 'ticker', CANVAS_WIDTH - 2 * MARGIN - 16)
+    draw.text(
+        (MARGIN + 8, cursor_y + 6),
+        ticker_line,
+        font=FONT_REGISTRY['ticker'],
+        fill=MUTED_TEXT
+    )
+    cursor_y += 36
+
+    # ═══════════════════════════════════════════════════════════════
     # FOOTER
-    # ════════════════════════════════════════════
-    draw.line([(PAD, y), (W-PAD, y)], fill=(60, 60, 70), width=1)
-    y += 8
-    footer1 = "DATE CHECK · 3 DEC 2026"
-    footer2 = "SOURCES: AP, REUTERS, DW, EURONEWS, BLOOMBERG, VATICAN NEWS · 48 STORIES / 6 WIRES"
-    draw.text((PAD, y), footer1, font=FONTS['footer_bold'], fill=FG)
-    draw.text((PAD, y+16), footer2, font=FONTS['footer'], fill=MUTED)
-    
+    # ═══════════════════════════════════════════════════════════════
+    draw.line(
+        [(MARGIN, cursor_y), (CANVAS_WIDTH - MARGIN, cursor_y)],
+        fill=(60, 60, 70), width=1
+    )
+    cursor_y += 8
+    footer_line1 = "DATE CHECK · 3 DEC 2026"
+    footer_line2 = "SOURCES: AP, REUTERS, DW, EURONEWS, BLOOMBERG, VATICAN NEWS · 48 STORIES / 6 WIRES"
+    draw.text(
+        (MARGIN, cursor_y),
+        footer_line1,
+        font=FONT_REGISTRY['footer_bold'],
+        fill=FOREGROUND
+    )
+    draw.text(
+        (MARGIN, cursor_y + 16),
+        footer_line2,
+        font=FONT_REGISTRY['footer'],
+        fill=MUTED_TEXT
+    )
+
     # Save
-    img.save('entry.png', optimize=True, quality=95)
-    print(f"Saved entry.png ({W}x{H})")
-    
-    # Verify
-    size = os.path.getsize('entry.png')
-    print(f"File size: {size} bytes ({size/1024:.1f} KB)")
-    assert size <= 1048576, f"File too large: {size} > 1048576"
-    
-    # SHA256
+    canvas.save('entry.png', optimize=True, quality=95)
+
+    # Verify output
+    file_size = os.path.getsize('entry.png')
+    print(f"Saved entry.png ({CANVAS_WIDTH}x{CANVAS_HEIGHT})")
+    print(f"File size: {file_size} bytes ({file_size / 1024:.1f} KB)")
+    assert file_size <= 1048576, f"File too large: {file_size} > 1048576"
+
+    # SHA256 for determinism check
     with open('entry.png', 'rb') as f:
         sha = hashlib.sha256(f.read()).hexdigest()
     print(f"SHA256: {sha}")
-    
-    return sha, size, len(stories)
+
+    return sha, file_size, len(grid_stories)
+
 
 if __name__ == '__main__':
-    render()
+    render_poster()

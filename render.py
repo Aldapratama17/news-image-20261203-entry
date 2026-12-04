@@ -293,7 +293,7 @@ def render_poster():
         {
             'number': '−$300B',
             'label': 'BITCOIN CRASH',
-            'detail': 'Broad selloff wipes ~$300B; BTC trades ~$85K',
+            'detail': 'Broad selloff · BTC ~$85K',
             'color': RED_ALERT,
             'icon': 'crash',
             'region': 'USA'
@@ -301,7 +301,7 @@ def render_poster():
         {
             'number': '918',
             'label': 'RUSSIA-UKRAINE ESCALATION',
-            'detail': 'Moscow claims 918 drones downed; Kyiv mall strike kills 4.',
+            'detail': '918 drones downed · Kyiv: 4 dead',
             'color': RED_ALERT,
             'icon': 'war',
             'region': 'UKR'
@@ -309,7 +309,7 @@ def render_poster():
         {
             'number': 'HOUSE',
             'label': 'EPSTEIN FILES BILL',
-            'detail': 'Congress approves declassification; Senate next',
+            'detail': 'House approves · Senate next',
             'color': BLUE_INFO,
             'icon': 'gov',
             'region': 'USA'

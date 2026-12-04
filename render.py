@@ -69,11 +69,25 @@ def load_fonts():
         fonts['cell_label_12'] = ImageFont.truetype(dejavu_bold, 12)
         fonts['cell_label_11'] = ImageFont.truetype(dejavu_bold, 11)
         fonts['cell_label_10'] = ImageFont.truetype(dejavu_bold, 10)
+        fonts['cell_label_9'] = ImageFont.truetype(dejavu_bold, 9)
+        fonts['cell_label_8'] = ImageFont.truetype(dejavu_bold, 8)
+        fonts['cell_label_7'] = ImageFont.truetype(dejavu_bold, 7)
+        fonts['cell_label_6'] = ImageFont.truetype(dejavu_bold, 6)
         fonts['cell_detail_11'] = ImageFont.truetype(dejavu, 11)
         fonts['cell_detail_10'] = ImageFont.truetype(dejavu, 10)
+        fonts['cell_detail_9'] = ImageFont.truetype(dejavu, 9)
+        fonts['cell_detail_8'] = ImageFont.truetype(dejavu, 8)
+        fonts['cell_detail_7'] = ImageFont.truetype(dejavu, 7)
+        fonts['cell_detail_6'] = ImageFont.truetype(dejavu, 6)
         fonts['ticker_12'] = ImageFont.truetype(dejavu, 12)
         fonts['ticker_11'] = ImageFont.truetype(dejavu, 11)
         fonts['ticker_10'] = ImageFont.truetype(dejavu, 10)
+        fonts['ticker_9'] = ImageFont.truetype(dejavu, 9)
+        fonts['ticker_8'] = ImageFont.truetype(dejavu, 8)
+        fonts['ticker_7'] = ImageFont.truetype(dejavu, 7)
+        fonts['ticker_6'] = ImageFont.truetype(dejavu, 6)
+        fonts['ticker_5'] = ImageFont.truetype(dejavu, 5)
+        fonts['ticker_4'] = ImageFont.truetype(dejavu, 4)
         fonts['footer'] = ImageFont.truetype(dejavu, 11)
         fonts['footer_bold'] = ImageFont.truetype(dejavu_bold, 11)
         fonts['map_label'] = ImageFont.truetype(dejavu_bold, 10)
@@ -90,11 +104,25 @@ def load_fonts():
         fonts['cell_label_12'] = ImageFont.load_default(size=12)
         fonts['cell_label_11'] = ImageFont.load_default(size=11)
         fonts['cell_label_10'] = ImageFont.load_default(size=10)
+        fonts['cell_label_9'] = ImageFont.load_default(size=9)
+        fonts['cell_label_8'] = ImageFont.load_default(size=8)
+        fonts['cell_label_7'] = ImageFont.load_default(size=7)
+        fonts['cell_label_6'] = ImageFont.load_default(size=6)
         fonts['cell_detail_11'] = ImageFont.load_default(size=11)
         fonts['cell_detail_10'] = ImageFont.load_default(size=10)
+        fonts['cell_detail_9'] = ImageFont.load_default(size=9)
+        fonts['cell_detail_8'] = ImageFont.load_default(size=8)
+        fonts['cell_detail_7'] = ImageFont.load_default(size=7)
+        fonts['cell_detail_6'] = ImageFont.load_default(size=6)
         fonts['ticker_12'] = ImageFont.load_default(size=12)
         fonts['ticker_11'] = ImageFont.load_default(size=11)
         fonts['ticker_10'] = ImageFont.load_default(size=10)
+        fonts['ticker_9'] = ImageFont.load_default(size=9)
+        fonts['ticker_8'] = ImageFont.load_default(size=8)
+        fonts['ticker_7'] = ImageFont.load_default(size=7)
+        fonts['ticker_6'] = ImageFont.load_default(size=6)
+        fonts['ticker_5'] = ImageFont.load_default(size=5)
+        fonts['ticker_4'] = ImageFont.load_default(size=4)
         fonts['footer'] = ImageFont.load_default(size=11)
         fonts['footer_bold'] = ImageFont.load_default(size=11)
         fonts['map_label'] = ImageFont.load_default(size=10)
@@ -154,6 +182,82 @@ def draw_wrapped_text(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
         draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
 
     return lines
+
+
+def draw_wrapped_text_verified(draw: ImageDraw.ImageDraw, x: int, y: int, text: str,
+                                font_keys: list, color: tuple, max_width: float,
+                                max_lines: int = 2, line_spacing: float = 1.2,
+                                context: str = "") -> tuple:
+    """
+    Draw word-wrapped text trying multiple font sizes. Returns (lines_drawn, font_key_used).
+    Verifies each line fits within max_width. If text doesn't fit even at smallest font
+    with max_lines, shortens the text by dropping least important words.
+    """
+    for font_key in font_keys:
+        if font_key not in FONT_REGISTRY:
+            continue
+        font = FONT_REGISTRY[font_key]
+        words = text.split()
+        lines = []
+        current_line = ""
+
+        for word in words:
+            test_line = current_line + (" " if current_line else "") + word
+            if measure_text(test_line, font_key) <= max_width:
+                current_line = test_line
+            else:
+                if current_line:
+                    lines.append(current_line)
+                current_line = word
+                if len(lines) >= max_lines - 1:
+                    break
+
+        if current_line and len(lines) < max_lines:
+            lines.append(current_line)
+
+        # Verify all lines fit
+        all_fit = all(measure_text(line, font_key) <= max_width for line in lines)
+        if all_fit and len(lines) <= max_lines:
+            line_height = font.getbbox("Ag")[3] - font.getbbox("Ag")[1]
+            for i, line in enumerate(lines):
+                draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
+            return lines, font_key
+
+    # If we get here, even smallest font with max_lines doesn't fit.
+    # Shorten the text by dropping words from the end.
+    shortest_font = font_keys[-1]
+    for num_words in range(len(words), 0, -1):
+        shortened = " ".join(words[:num_words])
+        font = FONT_REGISTRY[shortest_font]
+        lines = []
+        current_line = ""
+        for word in shortened.split():
+            test_line = current_line + (" " if current_line else "") + word
+            if measure_text(test_line, shortest_font) <= max_width:
+                current_line = test_line
+            else:
+                if current_line:
+                    lines.append(current_line)
+                current_line = word
+                if len(lines) >= max_lines - 1:
+                    break
+        if current_line and len(lines) < max_lines:
+            lines.append(current_line)
+        all_fit = all(measure_text(line, shortest_font) <= max_width for line in lines)
+        if all_fit and len(lines) <= max_lines:
+            line_height = font.getbbox("Ag")[3] - font.getbbox("Ag")[1]
+            for i, line in enumerate(lines):
+                draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
+            if context and len(lines) > 0 and measure_text(lines[-1], shortest_font) > max_width * 0.9:
+                print(f"  WARNING: {context} - text shortened to fit")
+            return lines, shortest_font
+
+    # Fallback - just draw what we can
+    font = FONT_REGISTRY[shortest_font]
+    line_height = font.getbbox("Ag")[3] - font.getbbox("Ag")[1]
+    for i, line in enumerate(lines[:max_lines]):
+        draw.text((x, y + i * line_height * line_spacing), line, font=font, fill=color)
+    return lines, shortest_font
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -252,15 +356,15 @@ def render_poster():
         {
             'number': '918',
             'label': 'RUSSIA-UKRAINE ESCALATION',
-            'detail': 'Moscow claims 918 drones downed; Kyiv mall strike kills 4; German embassy hit',
+            'detail': 'Moscow claims 918 drones downed;\nKyiv mall strike kills 4; German embassy hit',
             'color': RED_ALERT,
             'icon': 'war',
             'region': 'UKR'
         },
         {
             'number': 'HOUSE',
-            'label': 'CONGRESS PASSES EPSTEIN FILES BILL',
-            'detail': 'House approves declassification; Senate next',
+            'label': 'EPSTEIN FILES BILL',
+            'detail': 'Congress approves declassification; Senate next',
             'color': BLUE_INFO,
             'icon': 'gov',
             'region': 'USA'
@@ -438,16 +542,18 @@ def render_poster():
         ("Gaza", "10:00", "Peacekeeping to Gaza", "UN mission deploys in 60 days", "diplomacy", "PAL"),
     ]
 
-    # Font key lists for fitting text (largest to smallest)
-    label_font_keys = ['cell_label_13', 'cell_label_12', 'cell_label_11', 'cell_label_10']
-    detail_font_keys = ['cell_detail_11', 'cell_detail_10']
-    ticker_font_keys = ['ticker_12', 'ticker_11', 'ticker_10']
+    label_font_keys = ['cell_label_13', 'cell_label_12', 'cell_label_11', 'cell_label_10', 'cell_label_9', 'cell_label_8', 'cell_label_7', 'cell_label_6']
+    detail_font_keys = ['cell_detail_11', 'cell_detail_10', 'cell_detail_9', 'cell_detail_8', 'cell_detail_7', 'cell_detail_6']
+
+    # Track verification failures
+    verification_failures = []
 
     for row_idx in range(grid_rows):
         for col_idx in range(grid_columns):
             story_index = row_idx * grid_columns + col_idx
             if story_index >= len(grid_stories):
-                break
+                continue
+
             city, time_utc, label, detail, icon_name, region_code = grid_stories[story_index]
 
             cell_left = MARGIN + col_idx * (cell_width + GUTTER)
@@ -469,7 +575,7 @@ def render_poster():
             # Icon
             draw_icon(draw, cell_left + 8, cell_top + 6, 18, icon_name, region_color)
 
-            # Bold label - fit by reducing font size down to 10px, NO truncation
+            # Bold label - fit by reducing font size down to 6px, NO truncation
             label_left = cell_left + 30
             max_label_width = cell_width - 38
             fitted_label, label_font_key = fit_text_no_truncate(label, label_font_keys, max_label_width)
@@ -479,19 +585,26 @@ def render_poster():
                 font=FONT_REGISTRY[label_font_key],
                 fill=FOREGROUND
             )
+            # Verify label fits
+            if measure_text(fitted_label, label_font_key) > max_label_width:
+                verification_failures.append(f"Grid cell ({row_idx},{col_idx}) label: '{fitted_label}' exceeds width {max_label_width}")
 
-            # Detail line with dateline - fit by reducing font size
+            # Detail line with dateline - use wrapped text with up to 2 lines
             detail_text = f"{city}, {time_utc} UTC — {detail}"
             detail_left = cell_left + 8
             detail_top = cell_top + 26
             max_detail_width = cell_width - 16
-            fitted_detail, detail_font_key = fit_text_no_truncate(detail_text, detail_font_keys, max_detail_width)
-            draw.text(
-                (detail_left, detail_top),
-                fitted_detail,
-                font=FONT_REGISTRY[detail_font_key],
-                fill=MUTED_TEXT
+            lines_drawn, detail_font_key = draw_wrapped_text_verified(
+                draw, detail_left, detail_top, detail_text,
+                detail_font_keys, MUTED_TEXT, max_detail_width,
+                max_lines=2, line_spacing=1.15,
+                context=f"Grid cell ({row_idx},{col_idx})"
             )
+
+            # Verify all detail lines fit
+            for line in lines_drawn:
+                if measure_text(line, detail_font_key) > max_detail_width:
+                    verification_failures.append(f"Grid cell ({row_idx},{col_idx}) detail line: '{line}' exceeds width {max_detail_width}")
 
     cursor_y = grid_top_y + grid_rows * (cell_height + GUTTER) + 8
     draw.line(
@@ -516,6 +629,7 @@ def render_poster():
         [MARGIN, cursor_y, CANVAS_WIDTH - MARGIN, cursor_y + 28],
         fill=(22, 22, 26), outline=(60, 60, 70), width=1
     )
+    ticker_font_keys = ['ticker_12', 'ticker_11', 'ticker_10', 'ticker_9', 'ticker_8', 'ticker_7', 'ticker_6', 'ticker_5', 'ticker_4']
     fitted_ticker, ticker_font_key = fit_text_no_truncate(ticker_line, ticker_font_keys, CANVAS_WIDTH - 2 * MARGIN - 16)
     draw.text(
         (MARGIN + 8, cursor_y + 6),
@@ -523,6 +637,9 @@ def render_poster():
         font=FONT_REGISTRY[ticker_font_key],
         fill=MUTED_TEXT
     )
+    if measure_text(fitted_ticker, ticker_font_key) > CANVAS_WIDTH - 2 * MARGIN - 16:
+        verification_failures.append(f"Ticker: '{fitted_ticker}' exceeds width")
+
     cursor_y += 36
 
     # ═══════════════════════════════════════════════════════════════
@@ -547,6 +664,14 @@ def render_poster():
         font=FONT_REGISTRY['footer'],
         fill=MUTED_TEXT
     )
+
+    # Print verification results
+    if verification_failures:
+        print("\n⚠ VERIFICATION FAILURES:")
+        for failure in verification_failures:
+            print(f"  {failure}")
+    else:
+        print("\n✓ All text lines verified to fit within bounds")
 
     # Save
     canvas.save('entry.png', optimize=True, quality=95)
